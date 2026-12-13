@@ -1,0 +1,401 @@
+#include "view.h"
+#include "vector.h"
+#include <stdlib.h>
+#include <zlib.h>
+
+enum { MAX_STEPS = 512, MAX_ROWS = 2 * MAX_STEPS + 5 };
+
+/* Split at every change of the response rule. For inspection, sample the
+   two transition intervals densely even when the allowed region is tiny.
+   At most four round-ups and two extra half-grids fit in MAX_ROWS. */
+static unsigned stations(const AxSpan *span, unsigned steps, unsigned minimum,
+                         double *u) {
+    double cuts[5] = {0, 1};
+    unsigned segments = 1;
+    if (span->mode != AX_NONE) {
+        cuts[1] = span->region.left;
+        cuts[2] = span->region.station;
+        cuts[3] = span->region.right;
+        cuts[4] = 1;
+        segments = 4;
+    }
+    unsigned n = 1;
+    u[0] = 0;
+    for (unsigned i = 0; i < segments; ++i) {
+        double a = cuts[i], b = cuts[i+1];
+        if (b <= a) continue;
+        unsigned count = (unsigned)ceil(steps * (b-a));
+        if ((i == 1 || i == 2) && count < minimum) count = minimum;
+        for (unsigned k = 1; k < count; ++k) {
+            double x = a + (b-a) * k / count;
+            if (x > u[n-1] && x < b) u[n++] = x;
+        }
+        u[n++] = b;
+    }
+    return n;
+}
+
+int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
+    if (!span || !file || steps < 2 || steps > MAX_STEPS ||
+        ax_validate(span) != AX_OK) return 0;
+    double u[MAX_ROWS];
+    unsigned rows = stations(span, steps, 0, u), cols = steps + 1;
+    for (unsigned i = 0; i < rows; ++i) {
+        for (unsigned j = 0; j < cols; ++j) {
+            AxPoint p;
+            if (ax_point(span, u[i], (double)j / steps, &p) != AX_OK ||
+                !ax_finite(p) ||
+                fprintf(file, "v %.17g %.17g %.17g\n", p.x, p.y, p.z) < 0)
+                return 0;
+        }
+    }
+    for (unsigned i = 0; i < rows; ++i)
+        for (unsigned j = 0; j < cols; ++j)
+            if (fprintf(file, "vt %.17g %.17g\n", u[i], (double)j / steps) < 0)
+                return 0;
+    if (fputs("s 1\n", file) == EOF) return 0;
+    for (unsigned i = 1; i < rows; ++i) {
+        for (unsigned j = 1; j < cols; ++j) {
+            unsigned a = (i-1)*cols + j, b = a + cols, c = a+1, d = b+1;
+            if (fprintf(file, "f %u/%u %u/%u %u/%u\nf %u/%u %u/%u %u/%u\n",
+                        a,a,b,b,c,c, d,d,c,c,b,b) < 0) return 0;
+        }
+    }
+    return !ferror(file);
+}
+
+typedef struct {
+    AxPoint origin, right, up, eye;
+    double unit, cx, cy, scale;
+} Camera;
+
+typedef struct {
+    AxPoint p, rgb;
+    double u, v;
+} Vertex;
+
+struct AxView {
+    Camera camera;
+    unsigned size, rows, cols;
+    double station, stroke;
+    Vertex *grid;
+    int *visible;
+    unsigned char *scanlines;
+};
+
+static double dot(AxPoint a, AxPoint b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+static AxPoint cross(AxPoint a, AxPoint b) {
+    return (AxPoint){a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
+}
+
+static double max_abs(AxPoint p) {
+    return fmax(fabs(p.x), fmax(fabs(p.y), fabs(p.z)));
+}
+
+static AxPoint divide(AxPoint p, double d) {
+    return (AxPoint){p.x/d, p.y/d, p.z/d};
+}
+
+/* Soft key above the left shoulder, skylight and a broad reflection.
+   Light both sides. Work in camera coordinates before the image y flip. */
+static AxPoint light(AxPoint du, AxPoint dv) {
+    AxPoint n = cross(du, dv);
+    double m = max_abs(n);
+    if (m > 0) {
+        n = divide(n, m);
+        n = ax_mul(n, (n.z < 0 ? -1 : 1) / sqrt(dot(n,n)));
+    }
+    double key = fmax(0, -0.46*n.x + 0.62*n.y + 0.635*n.z);
+    double diffuse = 0.6*key + 0.125*(1+n.y) + 0.15*n.z;
+    double shine = fmax(0, -0.255*n.x + 0.343*n.y + 0.903*n.z);
+    for (int i = 0; i < 5; ++i) shine *= shine;
+    return (AxPoint){22 + 102*diffuse + 95*shine,
+                     48 + 139*diffuse + 62*shine,
+                     71 + 135*diffuse + 43*shine};
+}
+
+static int project(AxView *view, const AxSpan *span, double az, double el) {
+    const double radians = 0.017453292519943295;
+    az = fmod(az, 360) * radians;
+    el = fmod(el, 360) * radians;
+    Camera *cam = &view->camera;
+    cam->origin = span->a.p[0];
+    cam->right = (AxPoint){-sin(az), cos(az), 0};
+    cam->eye = (AxPoint){cos(el)*cos(az), cos(el)*sin(az), sin(el)};
+    cam->up = cross(cam->eye, cam->right);
+
+    unsigned steps = 64 + view->size/16;
+    double u[MAX_ROWS];
+    view->rows = stations(span, steps, steps/2, u);
+    view->cols = steps+1;
+    unsigned count = view->rows * view->cols;
+    view->grid = malloc(count * sizeof(Vertex));
+    if (!view->grid) return 0;
+
+    /* Rebase before applying the camera. A common length unit protects
+       the dot products and preserves the aspect ratio and normal field. */
+    for (unsigned k = 0; k < count; ++k) {
+        Vertex *v = view->grid+k;
+        v->u = u[k/view->cols];
+        v->v = (double)(k%view->cols) / steps;
+        AxPoint p;
+        if (ax_point(span, v->u, v->v, &p) != AX_OK) return 0;
+        v->p = ax_sub(p, cam->origin);
+        if (!ax_finite(v->p)) return 0;
+        cam->unit = fmax(cam->unit, max_abs(v->p));
+    }
+    if (cam->unit == 0) return 0;
+    double xmin = 0, xmax = 0, ymin = 0, ymax = 0;
+    for (unsigned k = 0; k < count; ++k) {
+        AxPoint p = divide(view->grid[k].p, cam->unit);
+        AxPoint q = {dot(p,cam->right), dot(p,cam->up), dot(p,cam->eye)};
+        view->grid[k].p = q;
+        xmin = fmin(xmin,q.x);
+        xmax = fmax(xmax,q.x);
+        ymin = fmin(ymin,q.y);
+        ymax = fmax(ymax,q.y);
+    }
+    double extent = fmax(xmax-xmin, ymax-ymin);
+    if (extent < 1e-12) return 0;
+    cam->cx = (xmin+xmax)/2;
+    cam->cy = (ymin+ymax)/2;
+    cam->scale = 0.86 * view->size / extent;
+    for (unsigned k = 0; k < count; ++k) {
+        unsigned i = k/view->cols, j = k%view->cols;
+        Vertex *v = view->grid+k;
+        int stride = (int)view->cols;
+        AxPoint du = ax_sub(v[i+1 < view->rows ? stride : 0].p, v[i ? -stride : 0].p);
+        AxPoint dv = ax_sub(v[j+1 < view->cols ? 1 : 0].p, v[j ? -1 : 0].p);
+        v->rgb = light(du,dv);
+    }
+    for (unsigned k = 0; k < count; ++k) {
+        AxPoint *p = &view->grid[k].p;
+        p->x = 0.5*view->size + (p->x-cam->cx)*cam->scale;
+        p->y = 0.5*view->size - (p->y-cam->cy)*cam->scale;
+    }
+    return 1;
+}
+
+/* Each triangle has one vertex a whose two edges follow the material axes.
+   Its signed one-based index records which way those edges run. This makes
+   a hit four bytes per pixel, retaining double precision even in tiny edits. */
+typedef struct {
+    const Vertex *a, *b, *c;
+    AxPoint ab, ac;
+    double det;
+} Triangle;
+
+static Triangle triangle(const AxView *view, int face) {
+    int step = face > 0 ? 1 : -1;
+    const Vertex *a = view->grid + (abs(face)-1);
+    const Vertex *b = a + step*(int)view->cols;
+    const Vertex *c = a + step;
+    AxPoint ab = ax_sub(b->p,a->p), ac = ax_sub(c->p,a->p);
+    return (Triangle){a, b, c, ab, ac, ab.x*ac.y - ab.y*ac.x};
+}
+
+static int weights(const Triangle *t, double x, double y, double *b, double *c) {
+    double dx = x-t->a->p.x, dy = y-t->a->p.y;
+    *b = (dx*t->ac.y - dy*t->ac.x) / t->det;
+    *c = (dy*t->ab.x - dx*t->ab.y) / t->det;
+    return *b >= -1e-10 && *c >= -1e-10 && *b + *c <= 1+1e-10;
+}
+
+static double lerp(double x, double y, double f) {
+    if (f <= 0) return x;
+    if (f >= 1) return y;
+    return x + f*(y-x);
+}
+
+int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v) {
+    if (!view || !u || !v || x >= view->size || y >= view->size) return 0;
+    int face = view->visible[y*view->size + x];
+    if (!face) return 0;
+    Triangle t = triangle(view,face);
+    double b, c;
+    if (!weights(&t, x+0.5, y+0.5, &b, &c)) return 0;
+    *u = lerp(t.a->u, t.b->u, b);
+    *v = lerp(t.a->v, t.c->v, c);
+    return 1;
+}
+
+/* Reciprocal screen gradients turn material differences into pixels
+   perpendicular to an isoline. Fade the grid when the lines crowd. */
+static double spacing(double area, AxPoint along, double step, double stroke) {
+    double width = fabs(area) / hypot(along.x, along.y);
+    return width / fmax(fabs(step), 1e-290) / stroke;
+}
+
+static double grid_ink(double u, double scale) {
+    if (scale < 40) return 0;
+    double delta = fabs(u*10 - floor(u*10 + 0.5));
+    return delta*scale < 4.5 ? fmin(1, (scale-40)/80) : 0;
+}
+
+static AxPoint paint(const Triangle *t, double b, double c, double su, double sv,
+                     double station) {
+    double u = lerp(t->a->u, t->b->u, b);
+    double v = lerp(t->a->v, t->c->v, c);
+    AxPoint ink = {14, 38, 53};
+    double d = fabs(u-station);
+    if (d < 0.025 && d*su < 2.2)
+        return d*su < 1.4 ? (AxPoint){255, 171, 49} : ink;
+    AxPoint color = ax_add(ax_mul(t->a->rgb, 1-b-c),
+                           ax_add(ax_mul(t->b->rgb,b), ax_mul(t->c->rgb,c)));
+    double edge_u = fmin(u,1-u), edge_v = fmin(v,1-v);
+    if ((edge_u < 0.025 && edge_u*su < 1.3) ||
+        (edge_v < 0.025 && edge_v*sv < 1.3))
+        return ax_mix(color,ink,0.84);
+    return ax_mix(color,ink,0.28*grid_ink(u,su) + 0.17*grid_ink(v,sv));
+}
+
+enum { SAMPLES = 5, BAND = 32 };
+typedef struct {
+    double depth;
+    unsigned char rgb[3];
+} Sample;
+
+static unsigned char channel(double x) {
+    return (unsigned char)(x < 0 ? 0 : x > 255 ? 255 : x+0.5);
+}
+
+static void raster(AxView *view, Sample *band, unsigned first, unsigned end, int face) {
+    /* Rotated pattern. Only the centre sample can confer a material hit. */
+    static const double dx[SAMPLES] = {0.5, 0.7, 0.3, 0.9, 0.1};
+    static const double dy[SAMPLES] = {0.5, 0.9, 0.1, 0.3, 0.7};
+    Triangle t = triangle(view,face);
+    if (fabs(t.det) < 1e-8) return;
+    AxPoint a = t.a->p, b = t.b->p, c = t.c->p;
+    /* Auto-framing puts all projected vertices strictly inside the image. */
+    unsigned y0 = (unsigned)fmin(a.y,fmin(b.y,c.y));
+    unsigned y1 = (unsigned)fmax(a.y,fmax(b.y,c.y)) + 1;
+    if (y1 <= first || y0 >= end) return;
+    if (y0 < first) y0 = first;
+    if (y1 > end) y1 = end;
+    unsigned x0 = (unsigned)fmin(a.x,fmin(b.x,c.x));
+    unsigned x1 = (unsigned)fmax(a.x,fmax(b.x,c.x)) + 1;
+    double su = spacing(t.det,t.ac,t.b->u-t.a->u,view->stroke);
+    double sv = spacing(t.det,t.ab,t.c->v-t.a->v,view->stroke);
+    for (unsigned y = y0; y < y1; ++y) {
+        for (unsigned x = x0; x < x1; ++x) {
+            Sample *pixel = band + ((y-first)*view->size+x)*SAMPLES;
+            for (unsigned s = 0; s < SAMPLES; ++s) {
+                double wb, wc;
+                if (!weights(&t, x+dx[s], y+dy[s], &wb, &wc)) continue;
+                double z = a.z + wb*t.ab.z + wc*t.ac.z;
+                if (z <= pixel[s].depth) continue;
+                pixel[s].depth = z;
+                if (s == 0) view->visible[y*view->size+x] = face;
+                AxPoint rgb = paint(&t, wb,wc, su,sv, view->station);
+                pixel[s].rgb[0] = channel(rgb.x);
+                pixel[s].rgb[1] = channel(rgb.y);
+                pixel[s].rgb[2] = channel(rgb.z);
+            }
+        }
+    }
+}
+
+static int draw(AxView *view) {
+    unsigned size = view->size, cols = view->cols;
+    Sample *band = malloc(BAND * size * SAMPLES * sizeof(Sample));
+    if (!band) return 0;
+    int covered = 0;
+    for (unsigned first = 0; first < size; first += BAND) {
+        unsigned end = first + BAND < size ? first + BAND : size;
+        for (unsigned i = 0; i < (end-first)*size*SAMPLES; ++i)
+            band[i].depth = -INFINITY;
+        for (unsigned i = 0; i+1 < view->rows; ++i) {
+            for (unsigned j = 0; j+1 < cols; ++j) {
+                int a = (int)(i*cols+j+1);
+                raster(view,band,first,end,a);
+                raster(view,band,first,end,-(a+(int)cols+1));
+            }
+        }
+        for (unsigned y = first; y < end; ++y) {
+            unsigned char *out = view->scanlines + y*(1+3*size);
+            *out++ = 1; /* PNG Sub filter */
+            unsigned previous[3] = {0};
+            unsigned tone = 18*y / (size-1);
+            unsigned paper[3] = {248-tone, 250-tone, 252-tone*2/3};
+            for (unsigned x = 0; x < size; ++x) {
+                Sample *pixel = band + ((y-first)*size+x)*SAMPLES;
+                if (view->visible[y*size+x]) covered = 1;
+                for (unsigned k = 0; k < 3; ++k) {
+                    unsigned sum = 0;
+                    for (unsigned s = 0; s < SAMPLES; ++s)
+                        sum += isfinite(pixel[s].depth) ? pixel[s].rgb[k] : paper[k];
+                    unsigned value = (sum + SAMPLES/2) / SAMPLES;
+                    *out++ = (unsigned char)(value-previous[k]);
+                    previous[k] = value;
+                }
+            }
+        }
+    }
+    free(band);
+    return covered;
+}
+
+AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {
+    if (!span || size < 128 || size > 2048 || !isfinite(az) || !isfinite(el) ||
+        ax_validate(span) != AX_OK) return NULL;
+    AxView *view = calloc(1,sizeof(*view));
+    if (!view) return NULL;
+    view->size = size;
+    view->stroke = fmax(0.85, size/800.0);
+    view->station = span->mode == AX_NONE ? -1 : span->region.station;
+    view->visible = calloc(size*size, sizeof(*view->visible));
+    view->scanlines = malloc((1+3*size)*size);
+    if (!view->visible || !view->scanlines || !project(view,span,az,el) || !draw(view)) {
+        ax_free_view(view);
+        return NULL;
+    }
+    return view;
+}
+
+void ax_free_view(AxView *view) {
+    if (!view) return;
+    free(view->grid);
+    free(view->scanlines);
+    free(view->visible);
+    free(view);
+}
+
+static void be32(unsigned char *p, uint32_t n) {
+    p[0] = (unsigned char)(n >> 24);
+    p[1] = (unsigned char)(n >> 16);
+    p[2] = (unsigned char)(n >> 8);
+    p[3] = (unsigned char)n;
+}
+
+static int chunk(FILE *file, const char *type, const unsigned char *data, unsigned len) {
+    unsigned char head[4], tail[4];
+    be32(head,len);
+    uLong crc = crc32(0, (const Bytef *)type, 4);
+    if (len) crc = crc32(crc,data,len);
+    be32(tail,(uint32_t)crc);
+    return fwrite(head,1,4,file) == 4 && fwrite(type,1,4,file) == 4 &&
+           (!len || fwrite(data,1,len,file) == len) && fwrite(tail,1,4,file) == 4;
+}
+
+int ax_write_png(const AxView *view, FILE *file) {
+    if (!view || !file) return 0;
+    static const unsigned char signature[] = {137,80,78,71,13,10,26,10};
+    unsigned char ihdr[13] = {0};
+    be32(ihdr,view->size);
+    be32(ihdr+4,view->size);
+    ihdr[8] = 8;
+    ihdr[9] = 2; /* truecolour RGB */
+    uLong raw = (1+3*view->size)*view->size;
+    uLongf len = compressBound(raw);
+    unsigned char *compressed = malloc(len);
+    if (!compressed) return 0;
+    int ok = compress2(compressed,&len,view->scanlines,raw,Z_BEST_SPEED) == Z_OK &&
+             fwrite(signature,1,8,file) == 8 &&
+             chunk(file,"IHDR",ihdr,13) && chunk(file,"IDAT",compressed,(unsigned)len) &&
+             chunk(file,"IEND",NULL,0) && !ferror(file);
+    free(compressed);
+    return ok;
+}

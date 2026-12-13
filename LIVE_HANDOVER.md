@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**13 December 2026 · M1 in development · Native surface library compiled · Rust binding written**
+**13 December 2026 · M1 in development · Native CLI and surface library compiled · Rust binding written**
 
 ## Resume here
 
@@ -14,7 +14,7 @@ Carry this [principle from the vision](VISION.md#from-observation-to-control) in
 
 The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns a material section with a defined region of influence. The curvature example in the vision expresses the broader ambition. General curvature editing has yet to be derived or implemented.
 
-**Next work.** Connect the [native surface contract](SPEC.md) to CPU inspection and a session adapter. Keep selected material coordinates tied to the accepted revision. A preview must not alter it.
+**Paused at the user's request to conserve credits.** The [surface contract](SPEC.md), CLI, CPU view and Rust binding sources are on main. The native build succeeded. Runtime behaviour remains unverified. Resume only on user direction.
 
 ### Standing instructions
 
@@ -121,5 +121,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · From observation to control.** The user elevated this idea to an enduring design principle. It now guides the vision, the implementation plan and the starting point for future sessions.
 
 **13 December 2026 · First implementation.** [The C core](native/axiom.c) owns the continuous surface mathematics and proposal rules. [The Rust library](src/lib.rs) gives callers typed sessions and observations over the same implementation. With one active section, a model can request a target curve or position a point while keeping both endpoints. A versioned data file retains the accepted definition. Native compilation establishes buildability only. Multi-section control, general curvature editing and live links between separate spans remain open.
+
+**13 December 2026 · First native build.** `make` builds `build/3daxiom` and `build/lib3daxiom.a` with C11, libm and zlib. The [command adapter](native/main.c) accepts line-oriented input and exposes command signatures via `--help`. It connects PNG inspection and approximate pixel picks to the continuous surface, previews pending changes, exports OBJ and saves or loads accepted definitions. One span and one active section are supported. No product or tests were run. Rust compilation remains outstanding.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.
