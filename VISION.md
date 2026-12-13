@@ -10,6 +10,24 @@ These two questions define 3daxiom. **The innovation we are pursuing is the inte
 
 When resuming this work, start with [the loop](#1-returning-to-the-original-objective), check ideas against [the measure of success](#8-how-will-we-know-whether-we-have-achieved-neuralese) and continue [the first-principles investigation](#9-what-to-work-out-next-from-first-principles). The examples explore meaning. Notation, algorithms and implementation remain open.
 
+## Think and create in unison
+
+> **Everything an intelligence can bring to understanding an object should be available to the act of creating it.**
+
+A roofline in a photograph can evoke a period, a design tradition, the cars that came before it and the ways people then worked with glass and metal. At the same moment the intelligence may be considering headroom, the structure around the doors, how the panels were joined and which requirements applied when the car was made. Each can change how it interprets the very same line.
+
+We want that whole understanding to shape one car as it takes form. A change in the apparent age of the car might revise the inferred construction of its pillars. A newly visible joint might cause the intelligence to reconsider both the construction and the date. Through Neuralese, thinking about what the object is and creating it in three dimensions should become one continuous act.
+
+**Use all relevant knowledge together. Keep the grounds for each conclusion distinct.** A model's knowledge of comparable cars can suggest what lies behind a panel. A generated view can help it imagine a possibility. A drawing of this particular car can correct both. The accepted shape should remain editable throughout, with the origin and uncertainty of its details intact.
+
+### A world that can behave
+
+The same ambition applies to processes. If the intelligence understands why sand lifts from a dune crest in the wind, it should be able to give that relationship to the world. The wind, the shape of the ridge and the properties of the sand can then govern where grains move. For water, knowledge of flow can inform both the movement of the surface and the way it catches the light.
+
+Aim to make the level of detail a choice about purpose and resources. A distant car might need only its outer form. A study of deformation might need its internal members, joints and material behaviour. Preserve what is known about those parts even when the current view omits them. Spend computation where it changes the answer, and let a more capable evaluator work from the same understanding later.
+
+More computation can refine a supported model. It cannot establish an unknown material, recover missing evidence or validate a physical prediction by itself. State what is known, what was assumed and which conclusions the available model can support.
+
 ## From observation to control
 
 > **Anything the intelligence can observe should potentially become something it can control directly.**
@@ -180,6 +198,8 @@ What intelligence needs to communicate and how a computer evaluates it are separ
 The persistent understanding includes identities, reference frames, definitions, dependencies, constraints, evidence, decisions and alternatives. It should survive changes in viewpoint, display resolution and evaluator wherever the intended correspondence survives. If a feature splits and its old identity becomes ambiguous, report that ambiguity before applying the next edit.
 
 ### Authority belongs to a property
+
+The intelligence can consider all these aspects in unison. This table identifies what can substantiate a claim about each one.
 
 | What we care about | What we should consult or preserve |
 | --- | --- |

@@ -24,6 +24,16 @@ Keep the language *hauchdünn*. Let the model express the decision in the form m
 
 The [mathematical foundation](GEOMETRY.md#what-generalises-beyond-this-surface) covers a restricted class of observations. M1 begins with a material section whose requested shape can be extended into the surrounding surface while preserving its boundaries. Direct curvature control remains an ambition requiring its own response rule.
 
+## One object across disciplines
+
+Follow the [principle of thinking and creating in unison](VISION.md#think-and-create-in-unison). As new capabilities arrive, let observations, design judgments, inferred structure, material properties and behaviour refer to the same parts. A conclusion in one discipline can inform a decision in another without acquiring the status of a measurement.
+
+- **M1–M2.** Keep material locations distinct from screen positions. Associate evidence with the property it informs and allow the interpretation to change.
+- **M3–M4.** Retain dependencies, alternatives and the origin of each conclusion so that a revised assumption can reach the relevant parts across disciplines.
+- **Later applications.** Choose geometric and physical detail according to the question, available evidence and compute budget. Preserve links to the underlying parts when simplifying. Report the limits of the selected model.
+
+These are design constraints on the planned work. The current surface implementation has no physics engine.
+
 ## What changes now
 
 This sequence supersedes the [earlier implementation plan](https://github.com/braindamp/3daxiom/blob/8f958bc2a1dfee3039c8e6e2716512d7b08d912a/IMPLEMENTATION_PLAN.md). M0–M4 have new meanings. The long-term applications remain.
@@ -153,6 +163,8 @@ The first world remains the car, road, landscape and physical track described in
 | M7 · Interactive world | Configure, view, simulate and manufacture from a shared design | Stable roles, continuous geometry where required, scale, downstream dependencies and host-independent evaluation |
 
 ## First implementation tasks
+
+**Status on 13 December 2026.** The first four items have an initial implementation, with the mathematics in C, a Rust interface and a native command adapter. The native library and CLI compiled. The Rust binding and runtime behaviour remain unverified. Item 5 is the next proposed capability. See [the handover](LIVE_HANDOVER.md#resume-here) before resuming.
 
 1. Define the smallest Rust types spanning a source curve, a span, a section reference, a target and the allowed response. Keep material coordinates and view selections distinct. Add no parsing layer yet.
 2. Implement direct evaluation of the span and the retained section target, including the distinction between a persistent target and a one-time displacement. Keep derived coefficients disposable.

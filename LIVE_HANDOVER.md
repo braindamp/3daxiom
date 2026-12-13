@@ -4,7 +4,11 @@
 
 ## Resume here
 
-Start with [Neuralese](NEURALESE.md), then [the first implementation tasks](IMPLEMENTATION_PLAN.md#first-implementation-tasks) and [the geometric design](GEOMETRY.md). [VISION.md](VISION.md) remains the enduring objective. The new [implementation plan](IMPLEMENTATION_PLAN.md) supersedes the earlier milestone order.
+Start with [the short handover](README.md), then read [the vision](VISION.md#think-and-create-in-unison), [Neuralese](NEURALESE.md) and [the implementation status](IMPLEMENTATION_PLAN.md#first-implementation-tasks). The source on main is the starting point. The original comparison-first plan is superseded.
+
+### Think and create in unison
+
+Everything the intelligence knows that bears on the object should be available while forming it. History, art, engineering, materials, physical behaviour and direct perception can influence one another throughout creation. Keep one editable identity and preserve the evidence or assumption behind each property. The user wants fidelity to scale with available resources. More computation alone cannot supply missing facts or guarantee physical accuracy.
 
 ### Enduring principle · From observation to control
 
@@ -15,6 +19,8 @@ Carry this [principle from the vision](VISION.md#from-observation-to-control) in
 The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns a material section with a defined region of influence. The curvature example in the vision expresses the broader ambition. General curvature editing has yet to be derived or implemented.
 
 **Paused at the user's request to conserve credits.** The [surface contract](SPEC.md), CLI, CPU view and Rust binding sources are on main. The native build succeeded. Runtime behaviour remains unverified. Resume only on user direction.
+
+**Next proposed work.** Connect an existing material point to a marked guide in a calibrated view under one permitted direction of motion. Use [the projection derivation](GEOMETRY.md#the-same-idea-in-a-view) and the existing proposal mechanism. Distinguish a changed correspondence from a changed shape. Current pixel picking is limited to our own inspection views.
 
 ### Standing instructions
 
@@ -123,5 +129,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · First implementation.** [The C core](native/axiom.c) owns the continuous surface mathematics and proposal rules. [The Rust library](src/lib.rs) gives callers typed sessions and observations over the same implementation. With one active section, a model can request a target curve or position a point while keeping both endpoints. A versioned data file retains the accepted definition. Native compilation establishes buildability only. Multi-section control, general curvature editing and live links between separate spans remain open.
 
 **13 December 2026 · First native build.** `make` builds `build/3daxiom` and `build/lib3daxiom.a` with C11, libm and zlib. The [command adapter](native/main.c) accepts line-oriented input and exposes command signatures via `--help`. It connects PNG inspection and approximate pixel picks to the continuous surface, previews pending changes, exports OBJ and saves or loads accepted definitions. One span and one active section are supported. No product or tests were run. Rust compilation remains outstanding.
+
+**13 December 2026 · Handover and course clarification.** Added the principle of thinking and creating in unison to the vision, its implications to the plan and an entry point in the repository README. Development remains paused.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.
