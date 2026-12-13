@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**13 December 2026 · Implementation plan ready · M0 has not started**
+**13 December 2026 · M0 in progress · comparison rules frozen**
 
 ## Resume here
 
@@ -16,7 +16,7 @@ Start with [the first implementation tasks](IMPLEMENTATION_PLAN.md#first-impleme
 | Comparison | Benchmark against direct Sculta and Blender. Check only the Sculta capabilities needed by M0. Backend adoption remains open. |
 | Scope | Prove direct expression in M0–M4. Keep advanced reconstruction and physical verification possible through stable references, units and evidence. No prototype, measurements or benchmark wins yet. |
 
-**Next session.** Produce the four M0 briefs and the paired exchanges. Make every missing detail explicit. Identify one change that distinguishes shapes which initially look identical. Freeze the scoring rules before comparing outputs. The published plan supersedes earlier tentative roadmaps. No further terminology investigation is needed to start.
+**Next action.** Use the [M0 protocol](m0/README.md) to collect unprimed descriptions, starting with the rise. The operator session knows the withheld changes. Develop the paired paper exchanges separately. Source two calibrated photo pairs before scoring visual cases. Work directly on main only.
 
 ## How we arrived here
 
@@ -203,5 +203,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · Research review.** Distinguished communication between models from a language executable by a geometric evaluator. Identified editable graphs and direct visual references as candidates. No experimental claims about our system follow from those papers.
 
 **13 December 2026 · Implementation planning.** The user clarified that reducing the model's translation burden is the objective. Retained Neuralese as a measurable interface hypothesis. Added the [implementation plan](IMPLEMENTATION_PLAN.md), moved the bounded Sculta comparison into M0 and left the vision unchanged. No implementation has started.
+
+**13 December 2026 · M0 protocol v1.** Supersedes the planning status above. Four author briefs, reserved variants, run sheet and hand-calculated bend radii are committed. The rise uses planar distance so the edit cannot change its own measuring frame. No candidate results yet.
 
 **For the next editor.** Update the current state and next action first. Record dated evidence and the decision it changed. Mark superseded ideas explicitly. Keep this file sufficient for a fresh session without the original chat.

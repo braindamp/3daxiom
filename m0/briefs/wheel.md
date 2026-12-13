@@ -1,0 +1,3 @@
+Join the hub to the rim with five evenly spaced spokes, tapering and twisting outwards. Put one valve opening halfway between the first two spokes. Mark just the first spoke with a blue stripe.
+
+Use concentric cylindrical supports about Z at radii 25 and 100 mm. Start on +X and count anticlockwise viewed from +Z. Spoke centre lines run radially at z=0. Taper from 12 to 8 mm with 12° right-handed twist about each outward axis. Choose thickness, stripe width and rim stock. Make a 3 mm diameter radial through-hole in the rim at z=0. Show the front and a section. A stripe copied to all spokes fails.
