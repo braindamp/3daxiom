@@ -6,6 +6,14 @@
 
 Start with [Neuralese](NEURALESE.md), then [the first implementation tasks](IMPLEMENTATION_PLAN.md#first-implementation-tasks) and [the geometric design](GEOMETRY.md). [VISION.md](VISION.md) remains the enduring objective. The new [implementation plan](IMPLEMENTATION_PLAN.md) supersedes the earlier milestone order.
 
+### Enduring principle · From observation to control
+
+> **Anything the intelligence can observe should potentially become something it can control directly.**
+
+Carry this [principle from the vision](VISION.md#from-observation-to-control) into [every new inspection capability](IMPLEMENTATION_PLAN.md#from-observation-to-control). Ask **“Can the intelligence use what it just saw to say what should change, without having to recover how it was built?”** Keep the same reference usable for the answer. Let the engine calculate the permitted consequences or identify the decision or limitation that prevents it.
+
+The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns a material section with a defined region of influence. The curvature example in the vision expresses the broader ambition. General curvature editing has yet to be derived or implemented.
+
 **Next work.** Define the smallest typed path from an existing spatial reference to an editable property and back to an observation. Begin with a surface section. Keep its meaning when supplied as part of the original form, returned by inspection or used to change the form. Implement the underlying single-section response in a small Rust library. No grammar, full CAD kernel or benchmark infrastructure is needed to begin.
 
 ### Standing instructions
@@ -109,5 +117,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · M0 protocol v1.** Historical milestone, now deferred. Four author briefs, reserved variants, run sheet and hand-calculated bend radii are committed. The rise uses planar distance so the edit cannot change its own measuring frame. No candidate results yet.
 
 **13 December 2026 · Native interface first.** The user suspended test creation and execution during fundamental development and clarified the purpose of the thin language. Replaced the earlier M0–M4 sequence. Added the model-facing [proposal](NEURALESE.md) and separate [mathematical design](GEOMETRY.md). The enduring vision is unchanged.
+
+**13 December 2026 · From observation to control.** The user elevated this idea to an enduring design principle. It now guides the vision, the implementation plan and the starting point for future sessions.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

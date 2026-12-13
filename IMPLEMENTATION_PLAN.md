@@ -12,6 +12,18 @@ Keep the language *hauchdünn*. Let the model express the decision in the form m
 
 **The first capability we will build is the ability to create and change a form through the same addressable spatial properties.** The computer can show something the intelligence can then act upon. This makes the return path part of the original design.
 
+## From observation to control
+
+> **Anything the intelligence can observe should potentially become something it can control directly.**
+
+**Standing design rule.** For every new observation the engine can return, design the path back to the [observed property](VISION.md#from-observation-to-control) alongside the way to inspect it.
+
+1. **Keep the reference.** Retain the subject, scope, frame and revision behind the observation. Let the model use that same reference to indicate the desired result without reconstructing the modelling procedure.
+2. **Define the permitted response.** State what may vary, what must be preserved and how the engine can derive the change. Distinguish a one-time correction from a continuing target.
+3. **Return the consequence.** Show the same property after the proposed change and disclose any affected protections or assumptions. If the property is read-only, explain whether the obstacle is missing information, a design choice, a conflict or a limitation of the evaluator.
+
+The [mathematical foundation](GEOMETRY.md#what-generalises-beyond-this-surface) covers a restricted class of observations. M1 begins with a material section whose requested shape can be extended into the surrounding surface while preserving its boundaries. Direct curvature control remains an ambition requiring its own response rule.
+
 ## What changes now
 
 This sequence supersedes the [earlier implementation plan](https://github.com/braindamp/3daxiom/blob/8f958bc2a1dfee3039c8e6e2716512d7b08d912a/IMPLEMENTATION_PLAN.md). M0–M4 have new meanings. The long-term applications remain.

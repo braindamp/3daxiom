@@ -10,6 +10,16 @@ These two questions define 3daxiom. **The innovation we are pursuing is the inte
 
 When resuming this work, start with [the loop](#1-returning-to-the-original-objective), check ideas against [the measure of success](#8-how-will-we-know-whether-we-have-achieved-neuralese) and continue [the first-principles investigation](#9-what-to-work-out-next-from-first-principles). The examples explore meaning. Notation, algorithms and implementation remain open.
 
+## From observation to control
+
+> **Anything the intelligence can observe should potentially become something it can control directly.**
+
+If I can recognise that a surface has the wrong curvature, why should I have to discover which modelling operations originally generated it? If I can indicate the desired shape, the system should be able to calculate the necessary changes wherever the permitted freedoms allow it.
+
+The intelligence should be able to point to **the very thing it just observed** and say how it should differ. The computer should remember what that observation refers to, what may change around it and what must remain true. The same reference should carry the intention through perception, correction and renewed inspection.
+
+*Potentially* matters. Seeing a defect does not tell us which change is right, or even whether the geometry is responsible. Where the design leaves a real choice, show the intelligence what it needs to decide. Where a protected property prevents the change, expose the conflict. Keep the intelligence free to think about the result.
+
 ## 1. Returning to the original objective
 
 A person should be able to describe something, point to it, sketch it, photograph it, film it or combine all of those. They should be able to say *this is the car, this is the landscape, this is how the road should feel, and this little piece has to fit the track on my desk.*
