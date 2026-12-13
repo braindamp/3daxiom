@@ -27,4 +27,4 @@ Read [LIVE_HANDOVER.md](LIVE_HANDOVER.md#resume-here) first for standing instruc
 
 **Next proposed step when authorised** is to make a marked guide in a calibrated image usable as a target for an existing material point. Preserve the link from what the model sees to what it can change. Keep the current implementation and extend it.
 
-Work only on `main`. Keep the live handover current. No new test cases or test runs during fundamental development unless a critical blocker can only be resolved by testing. The historical `m0/` comparison material is suspended. Respect the user's credit budget.
+Work only on `main`. Keep the live handover current. No new test cases or test runs during fundamental development unless a critical blocker can only be resolved by testing. The historical `m0/` comparison material is suspended. Conserve development credits. Keep hardware constraints and resource management out of the product design.

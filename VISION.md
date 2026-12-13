@@ -24,9 +24,9 @@ We want that whole understanding to shape one car as it takes form. A change in 
 
 The same ambition applies to processes. If the intelligence understands why sand lifts from a dune crest in the wind, it should be able to give that relationship to the world. The wind, the shape of the ridge and the properties of the sand can then govern where grains move. For water, knowledge of flow can inform both the movement of the surface and the way it catches the light.
 
-Aim to make the level of detail a choice about purpose and resources. A distant car might need only its outer form. A study of deformation might need its internal members, joints and material behaviour. Preserve what is known about those parts even when the current view omits them. Spend computation where it changes the answer, and let a more capable evaluator work from the same understanding later.
+A car should be able to exist in the design as an assembly of parts, with joints, materials and internal structure that contribute to its behaviour. The intelligence should be free to bring all of that understanding to the same object it sees from outside.
 
-More computation can refine a supported model. It cannot establish an unknown material, recover missing evidence or validate a physical prediction by itself. State what is known, what was assumed and which conclusions the available model can support.
+**Create first.** Our long-term ambition is for the hardware to be the limiting factor wherever the software can express the underlying knowledge. For now, pursue the full capability without designing around the resources of a particular machine.
 
 ## From observation to control
 
@@ -405,7 +405,7 @@ That is the next design deliverable. A particularly valuable outcome would be el
 | --- | --- | --- |
 | **Neuralese** | The compositional, two-way language through which intelligence expresses and investigates spatial understanding | The distance between understanding, result and correction |
 | **3daxiom Core** | Persistent identities, geometric knowledge, relationships, mathematical definitions and ways to evaluate and interrogate them | Continuity of meaning, precision and control across changes |
-| **3daxiom Runtime** | The computational implementation that produces geometry, inspection views, simulation data and other outputs | Reliability, speed, resource use and ease of embedding |
+| **3daxiom Runtime** | The computational implementation that produces geometry, inspection views, simulation data and other outputs | Faithful execution, reliability and ease of embedding |
 
 These are conceptual responsibilities. They could live in one small library. Text may be a good first carrier for some meanings. Structured model output, direct references into other media and future interfaces may carry others better. We should be able to replace the carrier while keeping the understanding.
 
@@ -427,7 +427,7 @@ A change to the circuit should travel to every affected use. A change to the col
 
 Use the intelligence available to us to interpret new evidence and develop reusable spatial knowledge. Once a configurable design is defined, ordinary computation should be able to evaluate it, render it, race it and generate its printable parts. A routine customer configuration should consume zero AI inference credits.
 
-Target deterministic evaluation on ordinary hardware, including an older desktop CPU. Make that evaluation available in a browser. Keep GPU acceleration optional. Allow other applications to embed the engine and use their own rendering systems. Provide a way to inspect results without requiring separate rendering software. Keep the essential work independent of any particular model provider, training budget, paid inference service or mandatory cloud infrastructure.
+Keep evaluation deterministic and make it available in a browser. Allow other applications to embed the engine and use their own rendering systems. Provide a way to inspect results without requiring separate rendering software. Keep the essential work independent of any particular model provider, training budget, paid inference service or mandatory cloud infrastructure.
 
 Training, generative photorealism, a comprehensive organic or industrial CAD kernel, the full commercial site and a choice of implementation language can wait. A better multimodal model should be able to bring more understanding to the same world. A better evaluator should be able to realise that understanding more faithfully.
 

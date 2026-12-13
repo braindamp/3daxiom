@@ -8,7 +8,7 @@ Start with [the short handover](README.md), then read [the vision](VISION.md#thi
 
 ### Think and create in unison
 
-Everything the intelligence knows that bears on the object should be available while forming it. History, art, engineering, materials, physical behaviour and direct perception can influence one another throughout creation. Keep one editable identity and preserve the evidence or assumption behind each property. The user wants fidelity to scale with available resources. More computation alone cannot supply missing facts or guarantee physical accuracy.
+Everything the intelligence knows that bears on the object should be available while forming it. History, art, engineering, materials, physical behaviour and direct perception can influence one another throughout creation. Keep one editable identity and preserve the evidence or assumption behind each property. The user’s ambition is that hardware will eventually be the limiting factor. Build the capability first.
 
 ### Enduring principle · From observation to control
 
@@ -23,6 +23,8 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 **Next proposed work.** Connect an existing material point to a marked guide in a calibrated view under one permitted direction of motion. Use [the projection derivation](GEOMETRY.md#the-same-idea-in-a-view) and the existing proposal mechanism. Distinguish a changed correspondence from a changed shape. Current pixel picking is limited to our own inspection views.
 
 ### Standing instructions
+
+- **No resource management in the product design.** Do not shape the model around available hardware, budget computation or implement adaptive detail. The user’s request to conserve development credits applies to how we work on the project.
 
 - Work directly on `main` in `braindamp/3daxiom`. No branching. Commit coherent increments and maintain this handover.
 - **No test case creation or test runs while fundamental development remains.** This includes prompts for trials, fixtures, benchmarks and regression work. The sole exception is a critical blocker that can only be resolved by testing. Explain the decision and why analysis cannot resolve it before invoking that exception. No such blocker is active.
@@ -100,13 +102,11 @@ A mathematical circle can supply a coarse game rim, a fine preview and an exact 
 
 A definition can be measured, derived, inferred, assumed or invented. Keep its origin separate from permission to alter it. The artist can protect an invention. A later drawing can correct a measurement. Replacing evidence should reveal what needs rechecking. A generated view can help judge a proposal, but it supplies no independent confirmation of the original object.
 
-## First end-to-end application and resource limits
+## First end-to-end application
 
 A customer brings car photos, a dune landscape with a road and a close-up of a Carrera shoulder with real dimensions. They configure a feasible modular tabletop circuit in a browser, race its virtual counterpart, adjust shoulders, preview, price and order printed pieces. Keep the checked configuration tied to the preview, quote and order.
 
 Track closure, module dimensions, elevation, banking, interfaces, material compensation, print-bed segmentation and fit need their own checks. A full-size virtual interpretation of a 1:32 layout needs explicit scale and adaptation rules. Free-driving and slot-car simulation may use different physical models. The same layout decision should reach the relevant uses. Sunset colour should leave the printable part untouched.
-
-**Resource assumptions.** Target an older desktop CPU. Extra memory and GPU acceleration are optional. Use existing interactive models for authoring experiments. Assume no dedicated training budget or mandatory paid inference API.
 
 - During development, use existing intelligence to interpret references, develop the language and capture reusable knowledge.
 - Once a design is defined, routine configuration, preview, simulation and printable output should use deterministic computation and **zero AI inference credits**.
@@ -131,5 +131,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · First native build.** `make` builds `build/3daxiom` and `build/lib3daxiom.a` with C11, libm and zlib. The [command adapter](native/main.c) accepts line-oriented input and exposes command signatures via `--help`. It connects PNG inspection and approximate pixel picks to the continuous surface, previews pending changes, exports OBJ and saves or loads accepted definitions. One span and one active section are supported. No product or tests were run. Rust compilation remains outstanding.
 
 **13 December 2026 · Handover and course clarification.** Added the principle of thinking and creating in unison to the vision, its implications to the plan and an entry point in the repository README. Development remains paused.
+
+**13 December 2026 · Create first.** The user clarified that “hardware bound” is a long-term ambition. This supersedes earlier hardware targets and the instruction to select detail by compute budget. No such mechanism is planned.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

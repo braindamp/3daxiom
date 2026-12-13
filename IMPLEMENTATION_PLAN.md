@@ -30,9 +30,9 @@ Follow the [principle of thinking and creating in unison](VISION.md#think-and-cr
 
 - **M1–M2.** Keep material locations distinct from screen positions. Associate evidence with the property it informs and allow the interpretation to change.
 - **M3–M4.** Retain dependencies, alternatives and the origin of each conclusion so that a revised assumption can reach the relevant parts across disciplines.
-- **Later applications.** Choose geometric and physical detail according to the question, available evidence and compute budget. Preserve links to the underlying parts when simplifying. Report the limits of the selected model.
+- **Later applications.** Let the same object carry its parts, materials, relationships and physical behaviour. Preserve what is known and identify what is inferred.
 
-These are design constraints on the planned work. The current surface implementation has no physics engine.
+**Create first.** Develop the capabilities in full. Leave hardware matching, resource budgets and adaptive fidelity out of the architecture and implementation. Revisit deployment constraints only when the user explicitly brings them into scope.
 
 ## What changes now
 
