@@ -1,0 +1,155 @@
+#include "document.h"
+
+#include <errno.h>
+#include <inttypes.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char header[] = "3daxiom 1 mm";
+static const char *const modes[] = {"none", "keep", "move"};
+
+static int write_curve(FILE *file, const char *label, const AxCurve *curve)
+{
+    for (int i = 0; i < 4; ++i) {
+        const AxPoint *p = &curve->p[i];
+        if (fprintf(file, "%s%d %.17g %.17g %.17g\n", label, i,
+                    p->x, p->y, p->z) < 0)
+            return 0;
+    }
+    return 1;
+}
+
+int ax_save(FILE *file, const AxSpan *span)
+{
+    if (!file || !span || ax_validate(span) != AX_OK)
+        return 0;
+    if (fprintf(file, "%s\nid %" PRIu64 "\nrevision %" PRIu64 "\n",
+                header, span->id, span->revision) < 0 ||
+        !write_curve(file, "a", &span->a) ||
+        !write_curve(file, "b", &span->b) ||
+        fprintf(file, "lock_sides %" PRIu32 "\nmode %s\n",
+                span->lock_sides, modes[span->mode]) < 0)
+        return 0;
+    if (span->mode != AX_NONE) {
+        const AxRegion *r = &span->region;
+        if (fprintf(file, "region %.17g %.17g %.17g\n",
+                    r->left, r->station, r->right) < 0 ||
+            !write_curve(file, "value", &span->value))
+            return 0;
+    }
+    return fputs("end\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
+}
+
+/* The fixed record count and line limit bound the entire read. Require
+   LF or CRLF even on the last record. Reject embedded NULs and controls. */
+typedef char Line[128];
+
+static int read_line(FILE *file, Line line)
+{
+    size_t n = 0;
+    for (;;) {
+        int c = fgetc(file);
+        if (c == '\r') {
+            if (fgetc(file) != '\n')
+                return 0;
+            c = '\n';
+        }
+        if (c == '\n') {
+            line[n] = '\0';
+            return 1;
+        }
+        if (c < ' ' || c > '~' || n == sizeof(Line) - 1)
+            return 0;
+        line[n++] = (char)c;
+    }
+}
+
+static int read_number(FILE *file, const char *prefix, uint64_t *out)
+{
+    Line line;
+    size_t n = strlen(prefix);
+    if (!read_line(file, line) || strncmp(line, prefix, n) || !line[n])
+        return 0;
+    uint64_t value = 0;
+    for (const char *p = line + n; *p; ++p) {
+        if (*p < '0' || *p > '9')
+            return 0;
+        unsigned digit = (unsigned)(*p - '0');
+        if (value > (UINT64_MAX - digit) / 10)
+            return 0;
+        value = value * 10 + digit;
+    }
+    *out = value;
+    return 1;
+}
+
+static int read_triple(FILE *file, const char *prefix,
+                       double *x, double *y, double *z)
+{
+    Line line;
+    size_t n = strlen(prefix);
+    if (!read_line(file, line) || strncmp(line, prefix, n))
+        return 0;
+    double *values[] = {x, y, z};
+    char *start = line + n;
+    for (int i = 0; i < 3; ++i) {
+        /* Restrict strtod to decimal tokens with exactly one separator. */
+        size_t length = strspn(start, "0123456789.eE+-");
+        if (!length || start[length] != (i == 2 ? '\0' : ' '))
+            return 0;
+        char *end;
+        errno = 0;
+        double value = strtod(start, &end);
+        /* ERANGE is also possible for representable subnormals. */
+        if (end != start + length || !isfinite(value) ||
+            (errno == ERANGE && value == 0.0))
+            return 0;
+        *values[i] = value;
+        start = end + 1;
+    }
+    return 1;
+}
+
+static int read_curve(FILE *file, const char *label, AxCurve *curve)
+{
+    for (int i = 0; i < 4; ++i) {
+        char prefix[16];
+        snprintf(prefix, sizeof prefix, "%s%d ", label, i);
+        AxPoint *p = &curve->p[i];
+        if (!read_triple(file, prefix, &p->x, &p->y, &p->z))
+            return 0;
+    }
+    return 1;
+}
+
+int ax_load(FILE *file, AxSpan *out)
+{
+    AxSpan span = {0};
+    Line line;
+    uint64_t lock;
+    if (!file || !out || !read_line(file, line) || strcmp(line, header) ||
+        !read_number(file, "id ", &span.id) ||
+        !read_number(file, "revision ", &span.revision) ||
+        !read_curve(file, "a", &span.a) ||
+        !read_curve(file, "b", &span.b) ||
+        !read_number(file, "lock_sides ", &lock) || lock > 1 ||
+        !read_line(file, line) || strncmp(line, "mode ", 5))
+        return 0;
+    span.lock_sides = (uint32_t)lock;
+    while (span.mode <= AX_MOVE && strcmp(line + 5, modes[span.mode]))
+        ++span.mode;
+    if (span.mode > AX_MOVE)
+        return 0;
+    if (span.mode != AX_NONE) {
+        AxRegion *r = &span.region;
+        if (!read_triple(file, "region ", &r->left, &r->station, &r->right) ||
+            !read_curve(file, "value", &span.value))
+            return 0;
+    }
+    if (!read_line(file, line) || strcmp(line, "end") ||
+        fgetc(file) != EOF || ferror(file) || ax_validate(&span) != AX_OK)
+        return 0;
+    *out = span;
+    return 1;
+}

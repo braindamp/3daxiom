@@ -1,0 +1,426 @@
+//! A [`Session`] owns one accepted span. Observe a material [`Section`], read
+//! its curve and use the same handle to propose a change. Only acceptance
+//! advances the revision. Competing proposals can be sampled side by side.
+//!
+//! Coordinates are world millimetres. Both parameters range over `[0, 1]`.
+//! `u` runs from boundary A to B. Equal values of `v` on the two oriented
+//! curves correspond by definition. Neither parameter measures arc length.
+//! Curves supplied as targets are snapshots, including curves read elsewhere.
+
+use std::fmt;
+use std::mem::MaybeUninit;
+use std::os::raw::c_int;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// A position in world millimetres, or a vector when reading a displacement.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// Cubic Bézier controls in increasing parameter order.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Curve(pub [Point; 4]);
+
+impl Curve {
+    /// Represent a straight segment in the same basis as every section.
+    pub fn line(start: Point, end: Point) -> Self {
+        // SAFETY: Both arguments and the result are plain C values.
+        unsafe { ffi::ax_line(start, end) }
+    }
+}
+
+/// Whether section edits must preserve the edges at v = 0 and v = 1.
+/// The two defining boundaries are always protected from section edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sides {
+    Free,
+    /// Target endpoints must agree exactly with the corresponding base points.
+    Locked,
+}
+
+/// The permitted extent of a section response in u. The selected station
+/// must be strictly inside the interval. The engine checks both bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Interval {
+    pub left: f64,
+    pub right: f64,
+}
+
+impl Interval {
+    pub const FULL: Self = Self {
+        left: 0.0,
+        right: 1.0,
+    };
+}
+
+/// What should survive a later change to either boundary.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Continue to attain the requested section in world space.
+    Keep = 1,
+    /// Retain the displacement from the unmodified base at acceptance.
+    Move = 2,
+}
+
+/// The requested result at the observed station. Both modes take an absolute
+/// target. The engine derives any displacement.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    Curve(Curve),
+    /// Place one point with `0 < v < 1` while preserving the section endpoints.
+    /// Both interior controls move together. The resulting section supplies
+    /// the target.
+    Through { v: f64, point: Point },
+}
+
+impl From<Curve> for Target {
+    fn from(curve: Curve) -> Self {
+        Self::Curve(curve)
+    }
+}
+
+/// The single active decision, including the extent over which it acts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Retained {
+    Keep {
+        u: f64,
+        interval: Interval,
+        target: Curve,
+    },
+    Move {
+        u: f64,
+        interval: Interval,
+        displacement: Curve,
+    },
+}
+
+/// A material station on a particular accepted revision. A fresh observation
+/// is required after acceptance, even if the sampled curve is unchanged.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Section {
+    id: u64,
+    revision: u64,
+    u: f64,
+}
+
+impl Section {
+    pub fn id(self) -> u64 {
+        self.id
+    }
+
+    pub fn revision(self) -> u64 {
+        self.revision
+    }
+
+    pub fn u(self) -> f64 {
+        self.u
+    }
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct Region {
+    left: f64,
+    station: f64,
+    right: f64,
+}
+
+/// Read-only access shared by accepted geometry and proposal previews.
+/// Only a [`Session`] can issue handles for editing.
+#[repr(C)]
+#[derive(Debug)]
+pub struct Span {
+    id: u64,
+    revision: u64,
+    a: Curve,
+    b: Curve,
+    region: Region,
+    value: Curve,
+    mode: u32,
+    lock_sides: u32,
+}
+
+impl Span {
+    /// Process-local identity shared by every revision of this session.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// For a preview this is the proposed next revision. Several alternatives
+    /// can have the same number.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn boundaries(&self) -> (Curve, Curve) {
+        (self.a, self.b)
+    }
+
+    pub fn sides(&self) -> Sides {
+        if self.lock_sides == 0 {
+            Sides::Free
+        } else {
+            Sides::Locked
+        }
+    }
+
+    pub fn retained(&self) -> Option<Retained> {
+        let u = self.region.station;
+        let interval = Interval {
+            left: self.region.left,
+            right: self.region.right,
+        };
+        match self.mode {
+            0 => None,
+            m if m == Mode::Keep as u32 => Some(Retained::Keep {
+                u,
+                interval,
+                target: self.value,
+            }),
+            m if m == Mode::Move as u32 => Some(Retained::Move {
+                u,
+                interval,
+                displacement: self.value,
+            }),
+            _ => unreachable!("invalid native span mode"),
+        }
+    }
+
+    pub fn point(&self, u: f64, v: f64) -> Result<Point, Error> {
+        // SAFETY: The span is live and immutable. Success writes one point.
+        unsafe { output(|out| ffi::ax_point(self, u, v, out)) }
+    }
+
+    /// Sample a whole material curve without exporting an edit handle.
+    pub fn section(&self, u: f64) -> Result<Curve, Error> {
+        self.read(self.observe(u)?)
+    }
+
+    fn observe(&self, u: f64) -> Result<Section, Error> {
+        // SAFETY: Success writes one handle with no borrowed data.
+        unsafe { output(|out| ffi::ax_observe(self, u, out)) }
+    }
+
+    fn read(&self, section: Section) -> Result<Curve, Error> {
+        // SAFETY: C checks the handle before writing one complete curve.
+        unsafe { output(|out| ffi::ax_read(self, section, out)) }
+    }
+}
+
+/// An independent candidate. Dropping it leaves the session untouched.
+#[repr(C)]
+#[derive(Debug)]
+#[must_use = "a proposal changes the span only when accepted"]
+pub struct Proposal {
+    before: Span,
+    after: Span,
+}
+
+impl Proposal {
+    pub fn before(&self) -> &Span {
+        &self.before
+    }
+
+    pub fn preview(&self) -> &Span {
+        &self.after
+    }
+}
+
+/// Owns the sole accepted state for one span. Proposals and section handles
+/// are values, so callers may retain alternatives across edits.
+#[derive(Debug)]
+pub struct Session {
+    current: Span,
+}
+
+impl Session {
+    /// Join corresponding points of two oriented boundaries by straight lines.
+    /// The first accepted revision is 1.
+    pub fn new(a: Curve, b: Curve, sides: Sides) -> Result<Self, Error> {
+        // Only uniqueness matters. Never wrap and reuse a previous identity.
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT_ID
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .map_err(|_| Error::Exhausted)?;
+        let locked = (sides == Sides::Locked) as c_int;
+        // SAFETY: C receives owned boundary values and initializes a full span
+        // on success. No pointers survive the call.
+        let current = unsafe { output(|out| ffi::ax_create(id, a, b, locked, out))? };
+        Ok(Self { current })
+    }
+
+    /// Supply the boundaries and the first section together. Uses the same
+    /// acceptance path as a later edit and returns revision 2 on success.
+    pub fn with_target(
+        a: Curve,
+        b: Curve,
+        sides: Sides,
+        u: f64,
+        mode: Mode,
+        target: impl Into<Target>,
+        interval: Interval,
+    ) -> Result<Self, Error> {
+        let mut session = Self::new(a, b, sides)?;
+        let proposal = session.propose(session.observe(u)?, mode, target, interval)?;
+        session.accept(proposal)?;
+        Ok(session)
+    }
+
+    pub fn current(&self) -> &Span {
+        &self.current
+    }
+
+    /// Both boundaries can be observed. Only interior sections are editable.
+    pub fn observe(&self, u: f64) -> Result<Section, Error> {
+        self.current.observe(u)
+    }
+
+    /// Return the current whole curve, rejecting stale and foreign handles.
+    pub fn read(&self, section: Section) -> Result<Curve, Error> {
+        self.current.read(section)
+    }
+
+    /// Establish or replace the decision at this station. To change stations,
+    /// first accept a [release](Self::release) and observe the new revision.
+    /// A replacement supersedes the old interval too. Points outside the
+    /// new interval return to the base.
+    pub fn propose(
+        &self,
+        section: Section,
+        mode: Mode,
+        target: impl Into<Target>,
+        interval: Interval,
+    ) -> Result<Proposal, Error> {
+        let mode = mode as u32;
+        let Interval { left, right } = interval;
+        let target = target.into();
+        // SAFETY: Both routines validate the handle against the immutable
+        // span and initialize both proposal snapshots on success.
+        unsafe {
+            output(|out| match target {
+                Target::Curve(curve) => {
+                    ffi::ax_target(&self.current, section, mode, curve, left, right, out)
+                }
+                Target::Through { v, point } => {
+                    ffi::ax_through(&self.current, section, mode, v, point, left, right, out)
+                }
+            })
+        }
+    }
+
+    /// Preview new boundaries under the current keep or move decision.
+    pub fn replace_boundaries(&self, a: Curve, b: Curve) -> Result<Proposal, Error> {
+        // SAFETY: Success writes one proposal separate from the live span.
+        unsafe { output(|out| ffi::ax_boundaries(&self.current, a, b, out)) }
+    }
+
+    /// Propose removing the active decision and returning to the base span.
+    /// Returns [`Error::Invalid`] when there is no active decision.
+    pub fn release(&self) -> Result<Proposal, Error> {
+        // SAFETY: Success writes one proposal separate from the live span.
+        unsafe { output(|out| ffi::ax_release(&self.current, out)) }
+    }
+
+    /// Commit only if the proposal still belongs to the accepted state.
+    /// Returns the new revision. Errors leave the session unchanged.
+    pub fn accept(&mut self, proposal: Proposal) -> Result<u64, Error> {
+        // SAFETY: Exclusive access to the accepted span. The proposal owns
+        // disjoint storage and C retains neither pointer.
+        check(unsafe { ffi::ax_accept(&mut self.current, &proposal) })?;
+        Ok(self.current.revision)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    Invalid,
+    Stale,
+    Protected,
+    Occupied,
+    Numeric,
+    Exhausted,
+    Unknown(c_int),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Invalid => "invalid definition, parameter, interval or operation",
+            Self::Stale => "the reference or proposal belongs to another span or revision",
+            Self::Protected => "the change conflicts with a protected boundary or endpoint",
+            Self::Occupied => "release the existing section before choosing another station",
+            Self::Numeric => "the geometry exceeds the evaluator's numeric range",
+            Self::Exhausted => "the span identity or revision space is exhausted",
+            Self::Unknown(code) => return write!(f, "unknown native status {code}"),
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn check(status: c_int) -> Result<(), Error> {
+    Err(match status {
+        0 => return Ok(()),
+        1 => Error::Invalid,
+        2 => Error::Stale,
+        3 => Error::Protected,
+        4 => Error::Occupied,
+        5 => Error::Numeric,
+        6 => Error::Exhausted,
+        code => Error::Unknown(code),
+    })
+}
+
+/// # Safety
+/// The call must initialize one complete T when it returns AX_OK, write only
+/// inside the output slot and retain no pointer. Only plain C values cross
+/// this interface, so a failed call requires no cleanup.
+unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
+    let mut slot = MaybeUninit::uninit();
+    check(call(slot.as_mut_ptr()))?;
+    // SAFETY: The caller guarantees initialization on success.
+    Ok(unsafe { slot.assume_init() })
+}
+
+// Mirrors include/axiom.h. C output fields use integer tags, never Rust enums.
+mod ffi {
+    use super::{c_int, Curve, Point, Proposal, Section, Span};
+
+    extern "C" {
+        pub fn ax_line(start: Point, end: Point) -> Curve;
+        pub fn ax_create(id: u64, a: Curve, b: Curve, locked: c_int, out: *mut Span) -> c_int;
+        pub fn ax_observe(span: *const Span, u: f64, out: *mut Section) -> c_int;
+        pub fn ax_read(span: *const Span, section: Section, out: *mut Curve) -> c_int;
+        pub fn ax_point(span: *const Span, u: f64, v: f64, out: *mut Point) -> c_int;
+        pub fn ax_target(
+            span: *const Span,
+            section: Section,
+            mode: u32,
+            target: Curve,
+            left: f64,
+            right: f64,
+            out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_through(
+            span: *const Span,
+            section: Section,
+            mode: u32,
+            v: f64,
+            target: Point,
+            left: f64,
+            right: f64,
+            out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_boundaries(span: *const Span, a: Curve, b: Curve, out: *mut Proposal) -> c_int;
+        pub fn ax_release(span: *const Span, out: *mut Proposal) -> c_int;
+        pub fn ax_accept(span: *mut Span, proposal: *const Proposal) -> c_int;
+    }
+}

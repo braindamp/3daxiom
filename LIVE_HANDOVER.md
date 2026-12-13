@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**13 December 2026 · Direction revised · M0 interface design proposed · No engine implemented yet**
+**13 December 2026 · M1 in development · Native surface library compiled · Rust binding written**
 
 ## Resume here
 
@@ -14,15 +14,15 @@ Carry this [principle from the vision](VISION.md#from-observation-to-control) in
 
 The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns a material section with a defined region of influence. The curvature example in the vision expresses the broader ambition. General curvature editing has yet to be derived or implemented.
 
-**Next work.** Define the smallest typed path from an existing spatial reference to an editable property and back to an observation. Begin with a surface section. Keep its meaning when supplied as part of the original form, returned by inspection or used to change the form. Implement the underlying single-section response in a small Rust library. No grammar, full CAD kernel or benchmark infrastructure is needed to begin.
+**Next work.** Connect the [native surface contract](SPEC.md) to CPU inspection and a session adapter. Keep selected material coordinates tied to the accepted revision. A preview must not alter it.
 
 ### Standing instructions
 
 - Work directly on `main` in `braindamp/3daxiom`. No branching. Commit coherent increments and maintain this handover.
 - **No test case creation or test runs while fundamental development remains.** This includes prompts for trials, fixtures, benchmarks and regression work. The sole exception is a critical blocker that can only be resolved by testing. Explain the decision and why analysis cannot resolve it before invoking that exception. No such blocker is active.
 - The old `m0/` directory is historical. Leave the prior comparisons, photo collection for scoring and mathematical fixtures suspended. Do not revive earlier testing instructions from project history.
-- Use Extra High for deep architectural reasoning when selected by the user. High is appropriate for substantive development. Reserve Medium for routine work. Stop for a switch before spending expensive reasoning on a substantial routine stretch.
-- The last workspace had no Rust toolchain or Sculta executable. This does not block interface or source design. No compiler or execution results should be implied.
+- Use Extra High for conceptual design and unusually complex work, High for most implementation and Medium only for routine operational work. Apply the same preference to new agent assignments.
+- This workspace provides GCC with no Rust toolchain. The C library compiled. The Rust interface has not been compiled. No product execution or tests were performed.
 
 ## The user's clarification
 
@@ -119,5 +119,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · Native interface first.** The user suspended test creation and execution during fundamental development and clarified the purpose of the thin language. Replaced the earlier M0–M4 sequence. Added the model-facing [proposal](NEURALESE.md) and separate [mathematical design](GEOMETRY.md). The enduring vision is unchanged.
 
 **13 December 2026 · From observation to control.** The user elevated this idea to an enduring design principle. It now guides the vision, the implementation plan and the starting point for future sessions.
+
+**13 December 2026 · First implementation.** [The C core](native/axiom.c) owns the continuous surface mathematics and proposal rules. [The Rust library](src/lib.rs) gives callers typed sessions and observations over the same implementation. With one active section, a model can request a target curve or position a point while keeping both endpoints. A versioned data file retains the accepted definition. Native compilation establishes buildability only. Multi-section control, general curvature editing and live links between separate spans remain open.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

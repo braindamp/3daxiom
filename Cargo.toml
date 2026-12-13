@@ -1,0 +1,7 @@
+[package]
+name = "threedaxiom"
+version = "0.1.0"
+edition = "2021"
+description = "Inspect and revise material sections of a span between corresponding curves"
+links = "threedaxiom_native"
+publish = false
