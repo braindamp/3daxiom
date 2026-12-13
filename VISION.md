@@ -26,7 +26,9 @@ The same ambition applies to processes. If the intelligence understands why sand
 
 A car should be able to exist in the design as an assembly of parts, with joints, materials and internal structure that contribute to its behaviour. The intelligence should be free to bring all of that understanding to the same object it sees from outside.
 
-**Create first.** Our long-term ambition is for the hardware to be the limiting factor wherever the software can express the underlying knowledge. For now, pursue the full capability without designing around the resources of a particular machine.
+> **The software should be as efficient as possible while imposing as few limitations as possible on what intelligence can create.**
+
+**Create first.** Pursue the full capability without designing around a particular machine. Hardware may eventually be the remaining limit. Reaching that limit is never a goal or a measure of success.
 
 ## From observation to control
 

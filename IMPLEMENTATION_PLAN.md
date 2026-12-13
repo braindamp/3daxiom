@@ -32,7 +32,7 @@ Follow the [principle of thinking and creating in unison](VISION.md#think-and-cr
 - **M3–M4.** Retain dependencies, alternatives and the origin of each conclusion so that a revised assumption can reach the relevant parts across disciplines.
 - **Later applications.** Let the same object carry its parts, materials, relationships and physical behaviour. Preserve what is known and identify what is inferred.
 
-**Create first.** Develop the capabilities in full. Leave hardware matching, resource budgets and adaptive fidelity out of the architecture and implementation. Revisit deployment constraints only when the user explicitly brings them into scope.
+**Create first.** Develop the capabilities in full. At equal fidelity and control, prefer the implementation that does less work. Hardware saturation is never a success criterion. Leave hardware matching, resource budgets and adaptive fidelity out of the architecture and implementation. Revisit deployment constraints only when the user explicitly brings them into scope.
 
 ## What changes now
 

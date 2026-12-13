@@ -8,7 +8,7 @@ Start with [the short handover](README.md), then read [the vision](VISION.md#thi
 
 ### Think and create in unison
 
-Everything the intelligence knows that bears on the object should be available while forming it. History, art, engineering, materials, physical behaviour and direct perception can influence one another throughout creation. Keep one editable identity and preserve the evidence or assumption behind each property. The user’s ambition is that hardware will eventually be the limiting factor. Build the capability first.
+Everything the intelligence knows that bears on the object should be available while forming it. History, art, engineering, materials, physical behaviour and direct perception can influence one another throughout creation. Keep one editable identity and preserve the evidence or assumption behind each property. **The software should be as efficient as possible while imposing as few limitations as possible on what intelligence can create.**
 
 ### Enduring principle · From observation to control
 
@@ -132,6 +132,6 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 
 **13 December 2026 · Handover and course clarification.** Added the principle of thinking and creating in unison to the vision, its implications to the plan and an entry point in the repository README. Development remains paused.
 
-**13 December 2026 · Create first.** The user clarified that “hardware bound” is a long-term ambition. This supersedes earlier hardware targets and the instruction to select detail by compute budget. No such mechanism is planned.
+**13 December 2026 · Create first.** Hardware may eventually be the remaining limit. Reaching it is never an objective. Avoid wasted computation and preserve creative freedom. This supersedes earlier hardware targets and the instruction to select detail by compute budget.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.
