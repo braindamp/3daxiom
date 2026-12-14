@@ -1,13 +1,15 @@
 # 3daxiom
 
-**Handover · 13 December 2026 · M1 partially implemented · Development paused to conserve credits**
+**14 December 2026 · M1 partially implemented · Plan updated, development paused**
 
 3daxiom aims to make thinking about a three-dimensional object and creating it one continuous act. Neuralese is the proposed thin interface between a multimodal model and an editable spatial world.
 
-## Two principles to carry forward
+## Four founding principles
 
 1. **Everything an intelligence can bring to understanding an object should be available to the act of creating it.** Use visual, cultural, technical and physical understanding together. Preserve the difference between evidence, inference and creative choice.
 2. **Anything the intelligence can observe should potentially become something it can control directly.** The same reference should take the model from inspection to a permitted correction.
+3. **The software should be as efficient as possible while imposing as few limitations as possible on what intelligence can create.**
+4. **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.** A computed completion can change when a new fact arrives.
 
 ## What exists
 
@@ -25,6 +27,6 @@ The archive contains source and build instructions. The native build uses `make`
 
 Read [LIVE_HANDOVER.md](LIVE_HANDOVER.md#resume-here) first for standing instructions. [VISION.md](VISION.md#think-and-create-in-unison) explains the ambition. [NEURALESE.md](NEURALESE.md) describes the interaction. [SPEC.md](SPEC.md) covers the narrow implemented contract. [GEOMETRY.md](GEOMETRY.md) includes further derivations. [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md#first-implementation-tasks) gives the build sequence.
 
-**Next proposed step when authorised** is to make a marked guide in a calibrated image usable as a target for an existing material point. Preserve the link from what the model sees to what it can change. Keep the current implementation and extend it.
+**Next when authorised** — retain a point decision independently of the curve used to realise it. Today a point edit retains the whole section. The [first integrated objective](IMPLEMENTATION_PLAN.md#first-implementation-tasks) is to hold one point, move another onto a calibrated image guide and let either decision be revised without reconstructing the surface.
 
 Work only on `main`. Keep the live handover current. No new test cases or test runs during fundamental development unless a critical blocker can only be resolved by testing. The historical `m0/` comparison material is suspended. Conserve development credits. Build efficiently while preserving creative freedom. Keep hardware constraints and resource management out of the product design.

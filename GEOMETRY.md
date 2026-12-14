@@ -2,7 +2,7 @@
 
 [Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
 
-**13 December 2026 · Proposed execution semantics.** This is the mathematics the engine can take off the intelligence's hands. It describes a restricted capability. No general surface solver is assumed.
+**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a single active section. Independent point decisions, local responses in both directions, coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
 
 ## Making and changing unfamiliar form
 
@@ -45,6 +45,26 @@ The edges at v=0 and v=1 require a separate decision. If those sides must stay f
 
 The interval describes **where the form may vary**. Parameter distance need not be physical distance. This rule permits overhangs because the correction is a spatial vector. It can also introduce a fold or a self-intersection. It makes no promise of a solid, manufacturability, fairness, or a particular highlight.
 
+## One protected point and one controlled point
+
+The [current point edit](SPEC.md#direct-point-control) moves both interior Bézier controls equally. For a requested displacement Δ at v=t, the resulting change at v is
+
+    ΔC(v) = v(1−v) Δ / (t(1−t))
+
+The maximum curve displacement is ‖Δ‖ / (4t(1−t)). This differs from the movement of the two controls. The effect can be large near an endpoint even when the arithmetic is finite. Report the predicted extent and amplification before acceptance.
+
+Now protect a distinct interior point v=s on the same section at u=a. With fixed endpoints, a cubic that changes by Δ at t and by zero at s can be constructed directly.
+
+    0 < s,t < 1,  s ≠ t
+    φ(v)   = v(1−v)(v−s) / (t(1−t)(t−s))
+    X(u,v) = F(u,v) + w(u) φ(v) Δ
+
+Here F is a completion satisfying the protection, w(a)=1 and w vanishes outside the allowed u interval. Substitution gives φ(0)=φ(s)=φ(1)=0 and φ(t)=1. This response also leaves the entire material line v=s unchanged. That extra property belongs to the completion unless explicitly protected.
+
+If both point positions are retained targets, evaluate their residuals against a common base. Use the displayed basis for t and the same expression with s and t exchanged for s. Sum the two contributions. This fixes both points without depending on which was supplied first.
+
+The response changes sign across s and can amplify movement when s and t approach one another or t approaches an endpoint. A single polynomial that vanishes over an open interval is identically zero. If part of the curve must remain untouched, use a piecewise response such as the product of two [interval weights](#specify-the-freedom-once), centred at a and t. Choose supports within the granted region and exclude protected points or solve for their preservation together. A local response generally takes the resulting section outside the single-cubic representation. Keep the continuous definition available and disclose any approximation made for a consumer.
+
 ## What generalises beyond this surface?
 
 The key operation can be stated independently of curves and meshes. Let L read a property of the current form F. Let E extend a proposed change of that property into an allowed change of the form.
@@ -69,6 +89,19 @@ The small matrix depends on the selected stations and weights. Its factorisation
 
 Use the single-section formula first. For disjoint supports the equations separate. For overlapping supports, changing one target can alter other coefficients and spread movement beyond the newly selected interval. Check the combined permitted region before claiming locality. A rank deficiency can mean redundant requests or a poor choice of freedom. Only a demonstrated contradiction justifies reporting conflict. If the formulation is ill-conditioned, expose the limitation and keep the accepted form.
 
+### Mixing observations and responses
+
+Choose allowed displacement fields Eⱼ and scalar coefficients xⱼ. For linear observations Lᵢ with targets Tᵢ, write
+
+    X = F + Σⱼ Eⱼ xⱼ
+    Aᵢⱼ = Lᵢ(Eⱼ)
+    bᵢ = Tᵢ − Lᵢ(F)
+    A x = b
+
+Split vector observations into components. For affine observations use Lᵢ(F+Eⱼ) − Lᵢ(F) for each matrix entry. Protections already satisfied by F have zero right-hand side. Eliminate them by construction when possible. A retained world target updates its residual when the base changes. A retained displacement is relative to that base. A previously computed coefficient need not equal either decision.
+
+Separate independent groups. Reuse a factorisation only while its matrix remains valid. Account for units, scale and conditioning before interpreting numerical rank. A left null vector y with yᵀb ≠ 0 establishes inconsistency in the stated linear system. Check whether the obstruction comes from the chosen response fields or the requirements themselves. An unresolved numeric result warrants neither conclusion.
+
 ## The same idea in a view
 
 A rendered point can carry its object, occurrence and location on the surface. Once the model points to it, those details can stay on the computer. A line in a calibrated image can supply a target without the model ever producing a 3D coordinate.
@@ -87,6 +120,21 @@ If the direction runs parallel to the plane, the point already satisfies the gui
 
 This is why the image path belongs in the language design now. The model can communicate **which things correspond** while the original visual data stays available to computation. Choosing the right physical feature remains an act of intelligence.
 
+For a known point at (a,t) with another point protected at (a,s), the [cubic response](#one-protected-point-and-one-controlled-point) can take Δ = distance d where its full effect is permitted. For several decisions together, the fixed guide contributes the affine row n·X(a,t)+b=0. Check the visibility and segment conditions separately. A guide supplies one scalar condition. The prescribed direction supplies the additional restriction that makes the movement unique in the nonparallel case. It does not establish the true depth of the photographed object.
+
+## Reasoning with incomplete geometry
+
+For consistent affine equalities A x = b, let x₀ be one solution and the columns of N span the nullspace of A. All solutions have the form
+
+    x = x₀ + N z
+    qᵀx = qᵀx₀ + qᵀN z
+
+A linear quantity qᵀx is determined if and only if qᵀN=0 when z is unrestricted. In that case return qᵀx₀ without choosing the remaining details. Otherwise identify the variations that affect the question. A candidate measurement is useful if it can distinguish relevant possibilities under its uncertainty and visibility limits. Look for an existing view or measurement first.
+
+State which freedoms the calculation covers. A fixed completion rule can make a quantity unique in one evaluator even though the evidence leaves it unknown. Bounds and inequalities may narrow the feasible set further.
+
+For nonlinear properties, derivatives describe local sensitivity. At a feasible regular point, directions in the nullspace of the protection Jacobian preserve those equalities to first order. Evaluate the requested property's derivative along those directions. A finite step can still violate a protection, change visibility or cross an active bound. Re-evaluate the actual conditions before accepting the result. A failed local solve cannot by itself prove a global conflict.
+
 ## What survives evaluation
 
 Keep the references, correspondence, base definition, targets, allowed region, rule and protected properties. The derived differences and sampled vertices can be discarded. Evaluate a recalculated target from the underlying base and current inputs. Repeatedly adding corrections to an already modified mesh would turn a persistent design into a history-dependent approximation.
@@ -94,3 +142,5 @@ Keep the references, correspondence, base definition, targets, allowed region, r
 A one-time edit can retain the derived displacement against the base. A persistent target retains the desired property and recomputes the displacement as dependencies change. Binding a target to the very surface being solved can create a cycle. Distinguish a snapshot of the accepted surface from a live source before accepting that dependency.
 
 The algebra describes equalities in exact arithmetic. A finite evaluator must distinguish constraints satisfied by construction from approximate numeric observations and from properties it cannot establish. A preview is an evaluated consequence, never the only record of why the form looks as it does.
+
+For exact endpoint locks, share the defining value wherever possible. Distinguish an incompatible absolute section target from disagreement caused by rounding in two evaluation paths. If the evaluator cannot establish agreement, report that limitation. Only a declared tolerance authorises approximate satisfaction.

@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**13 December 2026 · M1 in development · Native CLI and surface library compiled · Rust binding written**
+**14 December 2026 · Plan integrated · M1 partially implemented · Development paused**
 
 ## Resume here
 
@@ -18,19 +18,27 @@ Carry this [principle from the vision](VISION.md#from-observation-to-control) in
 
 The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns a material section with a defined region of influence. The curvature example in the vision expresses the broader ambition. General curvature editing has yet to be derived or implemented.
 
-**Paused at the user's request to conserve credits.** The [surface contract](SPEC.md), CLI, CPU view and Rust binding sources are on main. The native build succeeded. Runtime behaviour remains unverified. Resume only on user direction.
+### Preserve undecided freedom
 
-**Next proposed work.** Connect an existing material point to a marked guide in a calibrated view under one permitted direction of motion. Use [the projection derivation](GEOMETRY.md#the-same-idea-in-a-view) and the existing proposal mechanism. Distinguish a changed correspondence from a changed shape. Current pixel picking is limited to our own inspection views.
+> **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
+
+**Current state.** The [native contract](SPEC.md) still covers one span and one active section. A point edit retains the whole resulting section. The earlier native build succeeded. Rust compilation and runtime verification remain outstanding. The 14 December review changed documentation only. Resume development only on user direction.
+
+**Next when authorised** — follow the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks), beginning with M1.1. Retain the independent point decision, its permissions, protections, provenance and completion rule through a revision and reload. Preserve existing whole-section Keep and Move records. The [scope of acceptance](NEURALESE.md#what-acceptance-commits) governs what can change later.
+
+**First integrated objective.** Hold one point and bring another onto a calibrated guide. First add [local responses](GEOMETRY.md#one-protected-point-and-one-controlled-point) and simultaneous decisions. Then connect the [projection derivation](GEOMETRY.md#the-same-idea-in-a-view) to a fixed view. Let the author revise either decision or correct the correspondence. Current picks are approximate and limited to our own inspection views.
 
 ### Standing instructions
 
 - **No resource management in the product design.** Do not shape the model around available hardware, budget computation or implement adaptive detail. The user’s request to conserve development credits applies to how we work on the project.
 
-- Work directly on `main` in `braindamp/3daxiom`. No branching. Commit coherent increments and maintain this handover.
+- Work directly on `main` in `braindamp/3daxiom`. No branching. Commit and push coherent increments and maintain this handover.
 - **No test case creation or test runs while fundamental development remains.** This includes prompts for trials, fixtures, benchmarks and regression work. The sole exception is a critical blocker that can only be resolved by testing. Explain the decision and why analysis cannot resolve it before invoking that exception. No such blocker is active.
 - The old `m0/` directory is historical. Leave the prior comparisons, photo collection for scoring and mathematical fixtures suspended. Do not revive earlier testing instructions from project history.
-- Use Extra High for conceptual design and unusually complex work, High for most implementation and Medium only for routine operational work. Apply the same preference to new agent assignments.
-- This workspace provides GCC with no Rust toolchain. The C library compiled. The Rust interface has not been compiled. No product execution or tests were performed.
+- Use Extra High for fundamental mathematics and architecture, High for substantive implementation and Medium for batched routine integration, documentation and repository work. Apply the same preference to any authorised agent assignments.
+- Distinguish proposed mathematics, source implementation, successful compilation and verified runtime behaviour. None implies the next.
+
+**Toolchain context.** The original native build used GCC in a workspace without Rust. The Windows workspace inspected on 14 December has stable Rust and Visual Studio C build tools. The bundled [Rust build script](build.rs) still requires a native Unix target. No Windows build was attempted. Tool availability alone does not warrant a rewrite.
 
 ## The user's clarification
 
@@ -44,6 +52,7 @@ Do not turn this into a contest to invent the fewest characters or the smallest 
 |---|---|---|
 | An observation can become a control | A model that sees the desired difference need not reconstruct the build procedure | Which properties admit a well-defined response under the granted freedom |
 | Partial knowledge can create a form | The model can state several facts about an imagined shape before any geometry exists | Which completion rule the designer is willing to inherit |
+| Preserve undecided freedom | Accepting a point need not fix a whole section | How to expose the effect of replacing a provisional completion without requiring the author to inspect every coefficient |
 | Retain targets separately from derived shape | A fixed target and a fixed displacement respond differently when the base changes | Where the active context unambiguously supplies the intended behaviour |
 | Let references carry context | A short selection can denote a curve, occurrence or region without retransmitting it | How much visual guidance each model needs and how to expose alternatives |
 | Start with a surface between corresponding curves | It admits a direct section response with exact boundary behaviour in the mathematical model | Surface quality, preservation of extra constraints and combinations beyond one target |
@@ -133,5 +142,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · Handover and course clarification.** Added the principle of thinking and creating in unison to the vision, its implications to the plan and an entry point in the repository README. Development remains paused.
 
 **13 December 2026 · Create first.** Hardware may eventually be the remaining limit. Reaching it is never an objective. Avoid wasted computation and preserve creative freedom. This supersedes earlier hardware targets and the instruction to select detail by compute budget.
+
+**14 December 2026 · Architecture review and roadmap.** Reconciled the two research reports with the source at [acf2ee0b](https://github.com/braindamp/3daxiom/commit/acf2ee0b87cf33f5d7f1df36a736b4f78173c185). Added the [fourth principle](VISION.md#preserve-undecided-freedom), independent retained decisions, local and coupled responses, and reasoning about incomplete geometry. Brought a restricted M2 image interaction into the first integrated objective. Keep the existing implementation and defer backend and solver commitments until needed. External comparisons remain unverified. No new development, tests or changes to the historical M0 material.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

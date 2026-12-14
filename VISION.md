@@ -10,6 +10,8 @@ These two questions define 3daxiom. **The innovation we are pursuing is the inte
 
 When resuming this work, start with [the loop](#1-returning-to-the-original-objective), check ideas against [the measure of success](#8-how-will-we-know-whether-we-have-achieved-neuralese) and continue [the first-principles investigation](#9-what-to-work-out-next-from-first-principles). The examples explore meaning. Notation, algorithms and implementation remain open.
 
+**Our objective is to minimise the distance between what intelligence understands and what it can make computationally real, while extending its ability to understand, investigate and refine that reality.**
+
 ## Think and create in unison
 
 > **Everything an intelligence can bring to understanding an object should be available to the act of creating it.**
@@ -39,6 +41,16 @@ If I can recognise that a surface has the wrong curvature, why should I have to 
 The intelligence should be able to point to **the very thing it just observed** and say how it should differ. The computer should remember what that observation refers to, what may change around it and what must remain true. The same reference should carry the intention through perception, correction and renewed inspection.
 
 *Potentially* matters. Seeing a defect does not tell us which change is right, or even whether the geometry is responsible. Where the design leaves a real choice, show the intelligence what it needs to decide. Where a protected property prevents the change, expose the conflict. Keep the intelligence free to think about the result.
+
+## Preserve undecided freedom
+
+> **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
+
+Imagine marking the height of the roof at one place. The computer can show a plausible roof through that point. Later, a photograph reveals how the roof meets the rear window. The computer should be free to reconsider the curve it supplied while keeping the height we chose. If we deliberately adopted the entire curve, that second request has a different meaning.
+
+A useful provisional shape lets us keep thinking. Give the author a way to adopt just the property they recognise in it. Keep the rest open within the existing relationships, permissions and protections. Sometimes every admissible completion already agrees on the answer to our next question. Give that answer without requiring a decision about the rest of the object.
+
+The [Neuralese proposal](NEURALESE.md#what-acceptance-commits) describes how to express that choice. The [geometric design](GEOMETRY.md#reasoning-with-incomplete-geometry) describes how to recognise an answer that is already determined.
 
 ## 1. Returning to the original objective
 
@@ -391,13 +403,13 @@ Here we can see a possible common vocabulary emerging. The wheel and leaf both n
 
 The candidate is therefore a language in which we can **refer to something, state what depends on it, say what is free or protected, and ask what follows**. Apply those abilities to collections, individual exceptions and observations as readily as to physical parts. Let an answer become a reference in the next expression. Test how far that takes us before adding specialised concepts.
 
-### The next piece of work
+### How to extend the language
 
 Develop these paired exchanges on paper. For each, try at least two ways to express the same understanding through creation, observation, correction and a later edit. Mark every place where the AI calculates a consequence, translates evidence the computer already has, guesses a missing fact or reconstructs context.
 
 From those exchanges, derive a candidate vocabulary and the meaning of its relationships. Give each proposed distinction a counterexample that fails without it. Show how a new concept could be built from the others. Specify what a partial definition means, when it can be evaluated, what happens when requirements conflict, how alternative interpretations survive and what comes back to the AI. Only then choose candidate encodings to test.
 
-That is the next design deliverable. A particularly valuable outcome would be eliminating an entire class of instructions because a more direct expression makes them unnecessary.
+A particularly valuable outcome would be eliminating an entire class of instructions because a more direct expression makes them unnecessary. The [implementation plan](IMPLEMENTATION_PLAN.md#first-implementation-tasks) sets the current order of work.
 
 ## 10. What 3daxiom is
 

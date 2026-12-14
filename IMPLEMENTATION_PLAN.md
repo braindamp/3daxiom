@@ -1,6 +1,6 @@
 # 3daxiom implementation plan
 
-**13 December 2026 · Revised direction · Fundamental development**
+**14 December 2026 · Agreed roadmap · M1 partially implemented**
 
 [Vision](VISION.md) · [Neuralese](NEURALESE.md) · [Geometric design](GEOMETRY.md) · [Live handover](LIVE_HANDOVER.md) · [Next work](#first-implementation-tasks)
 
@@ -10,7 +10,11 @@ An intelligence should be able to act on a spatial understanding while it still 
 
 Keep the language *hauchdünn*. Let the model express the decision in the form most readily available to it. Put the burden of maintaining context, constructing geometry and tracing a result back to its controls on the computer.
 
-**The first capability we will build is the ability to create and change a form through the same addressable spatial properties.** The computer can show something the intelligence can then act upon. This makes the return path part of the original design.
+**First integrated objective.** Create a form from partial knowledge. Select a material point in a view, preserve another point, bring the selection onto a marked guide in a calibrated image and revise either decision later without reconstructing the form. Start with [independent point decisions](#first-implementation-tasks).
+
+> **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
+
+Keep [all four principles](README.md#four-founding-principles) together. The software may choose a useful provisional shape while the author decides what matters. The [scope of acceptance](NEURALESE.md#what-acceptance-commits) determines which properties survive a later change.
 
 ## From observation to control
 
@@ -34,17 +38,9 @@ Follow the [principle of thinking and creating in unison](VISION.md#think-and-cr
 
 **Create first.** Develop the capabilities in full. At equal fidelity and control, prefer the implementation that does less work. Hardware saturation is never a success criterion. Leave hardware matching, resource budgets and adaptive fidelity out of the architecture and implementation. Revisit deployment constraints only when the user explicitly brings them into scope.
 
-## What changes now
+## Scope and priorities
 
-This sequence supersedes the [earlier implementation plan](https://github.com/braindamp/3daxiom/blob/8f958bc2a1dfee3039c8e6e2716512d7b08d912a/IMPLEMENTATION_PLAN.md). M0–M4 have new meanings. The long-term applications remain.
-
-| Earlier priority | New priority | Reason |
-|---|---|---|
-| Prepare a comparison and its fixtures | Define what crosses between intelligence and computer | The central question is which translation steps can disappear |
-| Start with a known mechanical part | Start with the formation of an unnamed surface from partial knowledge | A named object can hide the entire design inside a convenient command |
-| Return an image after building the evaluator | Return references the intelligence can immediately use to change what it sees | A picture that loses the route back to the design makes the model reconstruct context |
-| Connect sight later | Carry references to views and source data from the first interaction | An image may already contain the information the author would otherwise have to transcribe |
-| Add modelling operations | Add ways to express, retain and act on spatial understanding | Existing geometry code may already supply the required calculation |
+The [earlier comparison plan](https://github.com/braindamp/3daxiom/blob/8f958bc2a1dfee3039c8e6e2716512d7b08d912a/IMPLEMENTATION_PLAN.md) remains superseded. The 14 December review brings a restricted part of visual control and simultaneous reasoning forward into M1. Begin with an unnamed form so a convenient modelling command cannot hide the work the intelligence still has to do. Follow each new capability from expression through inspection to the next edit.
 
 ### Development rule
 
@@ -54,15 +50,20 @@ The sole exception is a critical decision blocking progress that can only be res
 
 The milestones below describe things to design and build. Their existence is separate from any later claim about correctness or performance.
 
-## The new sequence
+## Milestones
 
-| Milestone | What becomes possible for the intelligence | What we build |
-|---|---|---|
-| M0 · Shared understanding | Refer to something already seen or expressed, contribute only the new decision | A precise contract for references, property targets, permissions and partial information |
-| M1 · Form and correction | Imagine a form in parts, see it and change a section directly | One small Rust implementation connecting definitions, geometric completion, inspection and revision |
-| M2 · Sight as input | Use a location in a view or a marked image as part of a geometric instruction | Correspondences between original evidence, displayed views, material locations and permitted changes |
-| M3 · Composition and choice | Retain several decisions, reuse understanding, distinguish a family from an exception, compare alternatives | Coupled properties, reusable definitions, scope and provisional alternatives |
-| M4 · Make the interface usable beyond one session | Continue the same design with little context and an interchangeable carrier | Durable state, bounded discovery, host integration and a small documented model-facing interface |
+Milestones describe capabilities. The [work sequence](#first-implementation-tasks) orders the increments that cross them.
+
+| Milestone | What becomes possible for the intelligence |
+|---|---|
+| M0 · Shared meaning | Contribute only the new decision using references, permissions and partial information. |
+| M1 · Direct creation and simultaneous correction | Imagine a form in parts, inspect it and revise one property while preserving others. |
+| M2 · Visual evidence | Use the original evidence directly and revise its interpretation independently of shape. |
+| M3 · Composition and reasoning | Reuse understanding, explore alternatives and discover what remains undecided. |
+| M4 · Persistent understanding | Resume the same design with little context across sessions, models and hosts. |
+| M5 · Reconstruction and geometric expression | Combine mechanical, organic, observed and invented form. |
+| M6 · Engineering and manufacture | Carry a design through fit, physical behaviour and production. |
+| M7 · Interactive worlds | Configure, drive, preview and order from a shared design. |
 
 ## M0 · Define the shared meaning
 
@@ -83,68 +84,83 @@ On the engine side, the same contribution resolves into the following informatio
 | Completion | Defined rule, supplied data, explicit assumption or unresolved choice | Numerical method, sampling and evaluation order |
 | Context | Revision, units, coordinate mapping and material correspondence | Metadata already fixed by the active context |
 
-### Decisions for the first implementation
+### Rules for the shared design
 
 1. **Keep identity separate from selection.** A stable property survives a new view. A temporary view label points to a specific observation at a revision. Retain the binding that connects them. Resolve a stale label again only where correspondence remains unambiguous.
 2. **Make the target a first-class part of the design.** Keep a desired section independently of any control points used to realise it. An edit that already matches the shape may still establish a lasting dependency.
 3. **Separate knowledge from permission.** A value can be observed, derived, assumed or invented. None of those facts authorises a change by itself. A limit can refer to a material region, a world position or a view. Preserve that distinction.
 4. **Represent partial results per property.** A form can be drawable while its depth, material or compatibility is unresolved. Return what is known, any declared assumptions and the one missing choice that matters to the request.
 5. **Keep an accepted state.** Derive a proposal against a named revision. Conflicts, ambiguous selections and unsupported requests leave the accepted state available. An unresolved alternative can remain a proposal.
-6. **Allow more than one carrier.** Begin with typed values in Rust and one thin adapter. Leave text spelling, token abbreviations, tool transport and long-term storage replaceable.
+6. **Allow more than one carrier.** Keep typed operations available through a thin adapter. Leave text spelling, token abbreviations, tool transport and long-term storage replaceable.
 
 The first implementation needs no general-purpose constraint solver, language parser, model training or hidden inference step.
 
-## M1 · Let a form emerge and remain editable
+## M1 · Direct creation and simultaneous correction
 
-Build one connected path through the system. Keep definitions, evaluation and inspection close enough to work in a single small library. The following are responsibilities within it.
+### M1.1 · Retain the decision independently
 
-### 1. Give geometry a persistent address
+Today [a point edit](SPEC.md#direct-point-control) constructs a whole cubic section. Keep this behaviour for existing definitions. Add an independent point decision so a second instruction can change the provisional curve around the first point. Preserve the distinction between an absolute target and an offset from the underlying base.
 
-Represent a curve in a frame, its orientation and its parameter domain. Allow a curve to come from a supplied spatial definition or an existing reference. Start with directly evaluable line and cubic segments. Do not require the author of a referenced curve to provide its control points again.
+| Retain separately | What must be recoverable |
+|---|---|
+| Decision | Property, subject, scope, target or displacement and its lifetime |
+| Permission | What may vary, in which frame, direction and region |
+| Protection | What must remain true, over which extent and with what tolerance if any |
+| Completion | The rule or assumption used to resolve remaining freedom |
+| Realisation | The geometry derived from the current inputs, replaceable by reevaluation |
+| Provenance | Which evidence, inference, assumption or design choice supports the property |
 
-Represent a surface by its definition and named properties. Give a returned section a binding to the surface, direction, station and domain convention. Its identity must survive a change in display resolution. A station in parameter space carries no automatic promise of equal physical distance.
+Start on one span. Preserve the oriented boundaries, material correspondence, revision checks, proposal and explicit acceptance. Keep the current straight interpolation available. Recompute from the base and retained decisions. Version the saved definition so older whole-section targets and displacements retain their meaning. A saved cubic alone cannot tell us whether the author originally pointed at one place.
 
-### 2. Make partial knowledge executable
+### M1.2 · Limit where a change acts
 
-Allow two corresponding boundaries to define a span, with a named straight interpolation policy available as a first completion. Make correspondence explicit when orientation or pairing is ambiguous. Permit an interior section to arrive with the original definition or through later inspection.
+Give a response independent support in both material directions. Keep parameter distance distinct from physical distance. Use the [protected-point cubic](GEOMETRY.md#one-protected-point-and-one-controlled-point) only when its effect across the section is permitted. Introduce continuous piecewise responses for genuinely local edits. Allow a resulting section to be inspected as a continuous curve even when one cubic cannot represent it.
 
-Retain the base, desired section and allowed interval separately. Implement the [section response](GEOMETRY.md#making-and-changing-unfamiliar-form) as a pure function of the current definitions. Distinguish a retained target from a displacement fixed at the time of an edit. Begin with one active interior target and fixed boundaries. Expose unsupported combinations honestly.
+Report the affected region, including any old support being removed, and warn about excessive amplification. Preserve locked boundaries by construction where possible. Distinguish a real incompatibility, numerical uncertainty and a limitation of the representation. Never weaken a lock silently.
 
-This is the first mathematical capability underneath Neuralese. An author may use it through a reusable definition and never see the interpolation rule. It must remain possible to open that definition and replace the rule.
+### M1.3 · Resolve simultaneous decisions
 
-### 3. Make inspection part of authoring
+Start with point and section targets. Separate independent regions, then use the [coupled section equations](GEOMETRY.md#more-than-one-decision-must-survive) and [mixed observations](GEOMETRY.md#mixing-observations-and-responses) where required. Resolve a set of simultaneous facts independently of submission order. Explicit replacement and one-time changes can depend on the accepted revision.
 
-Evaluate points and sections from the continuous definition. Generate a disposable sampled mesh and a CPU inspection view. Retain surface identity and local coordinates for visible samples. Carry the view transform and revision. A selected location can introduce a section reference without the model computing a station or identifying a triangle.
+Prefer direct dependencies, then closed-form responses, small coupled linear systems, constrained nonlinear solutions and finally specialised optimisation as needed. Reuse unchanged matrix factorisations. Keep the accepted form when no reliable response is available. Report redundant requests, unresolved freedom, an inadequate response basis, numerical limitations and demonstrated contradictions distinctly.
 
-Use a simple projection and a depth buffer first. Interpolated mesh coordinates are a starting estimate for a curved surface. Report the approximation or refine it against the underlying definition. Keep rendering replaceable.
+### M1.4 · Complete the interaction
 
-### 4. Close the interaction
+Allow one contribution to supply boundaries, correspondence, interior decisions, protections, referenced data and completion preferences. Permit partial contributions too. Infer context from a reference where unambiguous. Keep mathematical expressions and new definitions available outside any menu of actions.
 
-Expose the same section through inspection and change. A returned reference plus a target can be enough when the definition already states how the surface may respond. Resolve scope on the computer. Return the resulting form, affected references, qualifications and any remaining decision. Keep explanation and detail available on demand.
+Address known features by identity. The current [pixel pick](native/view.c) estimates material coordinates on triangles, while the [active section](native/axiom.c) uses an exact station. Offer the identified section directly when appropriate. Keep an approximate surface hit distinguishable from that feature. Resolve ambiguity before applying the edit.
 
-Retain accepted definitions in a minimal versioned record. Use a small local adapter so a model can participate without generating Rust or a script for a host application. The adapter can provide a choice of available actions for a selected reference. It must also permit new definitions without first traversing a menu.
+Make alternatives separately inspectable and selectable. Retain the view and selection mapping for each proposal. Allow the author to adopt one property and recompute its consequences under current protections. Return the changed property, affected references, qualifications and remaining choice, with details on demand.
 
-## M2 · Use the image itself
+### M1.5 · Use exact definitions where required
 
-Keep a supplied image, crop, mark, trace and camera as separate referenced values. Preserve the mapping to the original pixels. A crop is a way of attending to evidence. It need not become a second source of geometric truth.
+Keep lines and freeform cubics. Add analytic circles, arcs and cylinders, local frames and transformations, piecewise curves and rational curves as the requested properties require. A single polynomial cubic cannot exactly represent a circular arc. Preserve an analytic definition through inspection and distinguish its guarantees from a sampled export. Extend to general NURBS when a concrete need warrants it.
 
-Start with an existing mark or a directly supplied guide. A candidate trace can be accepted, replaced or left ambiguous. Use known material positions from our own geometry separately from uncertain correspondences in outside images.
+## M2 · Visual evidence as an operand
 
-Implement the [restricted projection response](GEOMETRY.md#the-same-idea-in-a-view). With a calibrated camera, a known material point and one permitted direction, a guide can determine a movement. Return the consequence in the same view. Keep the distinction between changing a point, changing its correspondence and changing the camera. General silhouettes, lighting inference and unrestricted reconstruction remain open.
+1. **Keep the reference.** Retain the original image, camera calibration and pose, crops, marks, guides, traces, uncertainty and alternative interpretations. Map display coordinates back to source pixels. A hit in a generated view and a proposed correspondence in a photograph carry different evidence.
+2. **Connect a guide.** Use the [calibrated projection response](GEOMETRY.md#the-same-idea-in-a-view) with a known material point and one permitted direction. Combine it with M1 protections. Handle parallelism, poor conditioning, depth, finite guide extent and visibility. Report unresolved occlusion explicitly. Only claim a visible match when established. Separate changing shape, rebinding a correspondence and revising the camera.
+3. **Show the consequence.** Retain automatic framing for inspection. Use the same fixed calibrated projection for comparisons, with overlays and pixel discrepancies. Refine selections against continuous geometry where feasible and qualify approximations. Show disagreement in other available views.
+4. **Broaden fitting progressively.** Extend to curves, contours, multiple views, changing silhouette contributors, depth and normals. Introduce differentiable fitting where direct correspondence is insufficient. Record inferred evidence and its uncertainty separately from measurements and deliberate design targets.
 
-## M3 · Let understanding accumulate
+## M3 · Composition and reasoning
 
-- **Several decisions.** Keep targets simultaneous. Begin with independent regions. For overlapping section targets use the small coupled system derived in the geometric design where its conditions apply. Retain the reason for any unresolved interaction.
-- **Composition.** Make spatial definitions accept named values and references, expose allowed freedom and return properties that can be used by another definition. Give the author a way to reuse a discovered construction without adding a command to the engine.
-- **Structure.** Give shared definitions, occurrences, placements and local exceptions distinct identities. Preserve the intended scope of a correction. Stop an ambiguous reassignment before it changes the wrong feature.
-- **Alternatives.** Keep provisional choices separate from accepted facts. Let the model inspect consequences under the same protections, refer to one result or select only one property of it. Retain its origin and dependencies.
-- **Questions.** Support requests for the difference between alternatives and the properties responsible for that difference. This lets the computer help the intelligence decide what it needs to know next.
+- **Incomplete geometry.** Determine [which answers are already fixed](GEOMETRY.md#reasoning-with-incomplete-geometry). Report which remaining freedoms matter to the current question. Distinguish evidence from a particular completion and local conclusions from global guarantees.
+- **Consequences.** Use analytical derivatives where practical and automatic differentiation selectively. Identify permitted ways to change an observation, affected protections and the cause of a limitation. Return a useful choice or explanation before exposing numerical detail.
+- **Active perception.** Find where competing interpretations predict different views, sections or measurements. Prefer evidence already available. When creating, vary a meaningful unresolved choice under common protections and allow selection of just the desired quality.
+- **Composition.** Make spatial definitions accept named values and references and expose their properties for reuse. Separate shared definitions, occurrences, local frames, repetition and exceptions. Preserve the distinction between a dependency, a mutual requirement and inference from evidence. Let an author package a discovered construction as reusable Neuralese vocabulary without adding an engine command.
 
 ## M4 · Preserve the understanding across sessions
 
 Make the persistent record sufficient for another model to resume work from the relevant references, decisions, evidence and views. Keep the full history and sampled geometry out of routine context. Make definitions discoverable from the currently selected property.
 
 Document the meanings, limits, available responses and error behaviour independently of the first encoding. Provide an embeddable evaluation path and a CPU inspection path. Select a C boundary or WebAssembly adapter when a host needs one. Ordinary configuration and replay must require zero AI inference.
+
+### Technology and independence
+
+Neuralese expresses decisions, Core retains understanding and Runtime computes consequences. These responsibilities can share one library. Keep the existing C mathematics and headless CPU inspection. Prefer Rust for new ownership and dependency structures where it helps. Address the native Unix restriction in [build.rs](build.rs) when extending host support. Reconsider a complete migration only for a demonstrated benefit.
+
+Keep the carrier open. Choose geometry evaluators by the properties they preserve. Report approximations and losses before conversion. Evaluate external solid kernels when exact solid operations are required. Consider hierarchical optimisation for genuinely competing requirements, with priorities supplied by the design. Defer JIT and GPU work until a demonstrated computational need. External vision systems can supply optional inferred evidence. Keep routine evaluation independent of inference services.
 
 ### What to reuse
 
@@ -158,18 +174,23 @@ The first world remains the car, road, landscape and physical track described in
 
 | Milestone | Intended capability | Information to preserve now |
 |---|---|---|
-| M5 · Reconstruction | Recover and revise a form from multiple views, preserving deliberate inventions separately | Source pixels, cameras, correspondences, uncertainty and independent measurements |
-| M6 · Physical parts | Carry a design through interfaces, tolerances, material compensation and production | Units, measurement provenance, mating geometry and scope of physical evidence |
-| M7 · Interactive world | Configure, view, simulate and manufacture from a shared design | Stable roles, continuous geometry where required, scale, downstream dependencies and host-independent evaluation |
+| M5 · Reconstruction | Combine multi-view reconstruction, scanned detail, organic surfaces, subdivision, implicit geometry and exact solids | Source pixels, cameras, correspondences, uncertainty and independent measurements |
+| M6 · Physical parts | Resolve interfaces, tolerances, contact, physical constraints, material compensation, print preparation and verification | Units, measurement provenance, mating geometry and scope of physical evidence |
+| M7 · Interactive world | Configure, preview, simulate driving and scenery, price and order from the same checked configuration | Stable roles, continuous geometry where required, scale, downstream dependencies and host-independent evaluation |
 
 ## First implementation tasks
 
-**Status on 13 December 2026.** The first four items have an initial implementation, with the mathematics in C, a Rust interface and a native command adapter. The native library and CLI compiled. The Rust binding and runtime behaviour remain unverified. Item 5 is the next proposed capability. See [the handover](LIVE_HANDOVER.md#resume-here) before resuming.
+**Baseline at [acf2ee0b](https://github.com/braindamp/3daxiom/commit/acf2ee0b87cf33f5d7f1df36a736b4f78173c185).** One span, one retained section, proposal and acceptance, native persistence, CPU inspection and approximate picking exist in source. The earlier native build succeeded. The Rust binding and runtime behaviour remain unverified. The 14 December update records design decisions only.
 
-1. Define the smallest Rust types spanning a source curve, a span, a section reference, a target and the allowed response. Keep material coordinates and view selections distinct. Add no parsing layer yet.
-2. Implement direct evaluation of the span and the retained section target, including the distinction between a persistent target and a one-time displacement. Keep derived coefficients disposable.
-3. Connect inspection to the same section reference and implement proposal, acceptance and a compact return. Add the CPU view and visible-sample mapping to give that reference a visual origin.
-4. Put the thin model-facing adapter over this path. Remove any requirement to restate information already bound by a reference. Let the model supply an entire initial definition in one contribution.
-5. Extend that same mechanism to a selected image guide. Keep the next addition tied to something the intelligence would otherwise have to translate or recover.
+**Next when authorised** — begin with M1.1. Complete one meaningful increment at a time in this order.
 
-Work directly on main. Keep [the handover](LIVE_HANDOVER.md) current with each architectural change. Preserve the user's development rule throughout.
+1. Retain an independent point decision through proposal, acceptance, boundary changes and reload. Preserve existing whole-section semantics.
+2. Localise the response in both material directions.
+3. Resolve simultaneous point and section decisions, including a protected point.
+4. Introduce calibrated image and guide references with fixed comparison views.
+5. Connect a guide to a permitted correction, show the result and allow the correspondence or either point decision to be revised independently.
+6. Complete the unified creation, inspection and revision interface, including selectable alternatives.
+7. Extend exact geometric definitions and persistent composition.
+8. Develop sensitivity, reasoning with incomplete geometry and active perception.
+
+Carry identities, provenance and persistence forward with each increment. M4 consolidates the ability to resume across hosts. Keep [the handover](LIVE_HANDOVER.md#resume-here) current, work directly on main and follow the [development rule](#development-rule).

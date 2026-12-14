@@ -2,7 +2,7 @@
 
 [Vision](VISION.md) · [Implementation plan](IMPLEMENTATION_PLAN.md) · [Geometry underneath](GEOMETRY.md)
 
-**13 December 2026 · First design proposal**
+**14 December 2026 · Interaction design · See the [native contract](SPEC.md) for what exists today**
 
 > The language should be *hauchdünn*. It should take very little effort for an intelligence to use what it already understands. Having the computer there should also let it understand more.
 
@@ -99,6 +99,24 @@ For creation, the author can bind a target to a property of a form that is still
 The smallest useful message can be even smaller. If the computer has already asked which source should supply a particular property, the answer can be the source reference alone. The pending question supplies the operation, subject and scope. The model remains free to reject the premise or express a different intention.
 
 The first surface implementation will expose a section attached to the surface itself. A section made by cutting with a stationary plane behaves differently as the surface moves. A short reference saves work only if the model can tell which meaning it carries.
+
+### What acceptance commits
+
+The reference determines the scope of the decision. Its lifetime determines what happens after the next change. Keep those choices independent. Today the [native point operation](SPEC.md#direct-point-control) constructs and retains an entire section. The following narrower choices are proposed.
+
+| What the intelligence adopts | What must survive a later change |
+|---|---|
+| A position for a material point | The point stays there. The surrounding curve may be completed again. |
+| A displacement for that point | The offset from the underlying base stays fixed in the agreed frame. |
+| A section from a proposal | The selected curve governs the section. Other properties of the proposal remain provisional. |
+| A continuing match to a marked line | The projection condition remains active under the named camera, correspondence and permitted motion. |
+| A one-time placement using that line | The agreed result or displacement survives. Changing the mark alone does not move it again. |
+
+A photographic mark can also be evidence with uncertainty. The author may correct its interpretation, or deliberately depart from the photograph. Retain the source and the interpretation separately. Distinguish an inferred position from permission to adjust it.
+
+When accepting a proposal, retain the decisions in scope, their protections and the rule used to complete the remaining shape. Show any consequential assumption before acceptance. A later decision may replace a provisional completion. It must not silently release a previous commitment. Where a point lies on an already retained whole section, make the need to revise that section explicit if they disagree.
+
+Let a proposal carry its own identity as well as the accepted revision it came from. Two alternatives can share a proposed revision number. A selection from one must remain bound to that alternative. Reconcile the selected property with the current design before committing it. A stale or ambiguous selection leaves the accepted state intact.
 
 ### Keep the machinery on the computer
 
