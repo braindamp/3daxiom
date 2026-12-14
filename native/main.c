@@ -30,7 +30,8 @@ static const char help[] =
     "ok help mm | line NAME X Y Z X Y Z | cubic NAME (X Y Z)x4"
     " | span ID A B [locked|free] | section U | point U V | snapshot NAME HANDLE"
     " | keep|move HANDLE CURVE [LEFT RIGHT] | keep|move HANDLE X Y Z [LEFT RIGHT]"
-    " | active | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [from KIND ID]"
+    " | active | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [local V0 V1] [from KIND ID]"
+    " | complete HANDLE [LEFT RIGHT] cubic|local V0 V1 | sample HANDLE V"
     " | boundaries A B | release | preview FILE.png | accept | discard | info"
     " | view FILE.png [SIZE AZ EL] | pick X Y | obj FILE [STEPS]"
     " | save FILE | load FILE | help | quit";
@@ -40,10 +41,11 @@ static const char *core_error(int status)
 {
     static const char *const codes[] = {
         [AX_INVALID] = "invalid", [AX_STALE] = "stale", [AX_PROTECTED] = "protected",
-        [AX_OCCUPIED] = "occupied", [AX_NUMERIC] = "numeric", [AX_EXHAUSTED] = "exhausted"
+        [AX_OCCUPIED] = "occupied", [AX_NUMERIC] = "numeric", [AX_EXHAUSTED] = "exhausted",
+        [AX_NONCUBIC] = "noncubic"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_EXHAUSTED) return "geometry_error";
+    if (status <= AX_OK || status > AX_NONCUBIC) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -188,10 +190,14 @@ static void describe(const AxSpan *s)
         printf(" xyz");
         print_point(result);
     }
-    printf(" from %s %" PRIu64 " completion equal-inner endpoints fixed",
-           origins[p->origin.kind], p->origin.source);
-    double amplification = 0.25 / (p->v*(1-p->v));
-    printf(" amplification %.8g", amplification);
+    int local = p->response.rule == AX_LOCAL;
+    printf(" from %s %" PRIu64 " completion %s endpoints fixed support_v %.17g %.17g",
+           origins[p->origin.kind], p->origin.source, local ? "local" : "equal-inner",
+           p->response.left, p->response.right);
+    double amplification = local ? 1 : 0.25 / (p->v*(1-p->v));
+    if (isfinite(amplification)) printf(" amplification %.8g", amplification);
+    else printf(" amplification out-of-range");
+    printf(" peak_from_base_mm %.8g", ax_peak(s));
     if (amplification > 1) printf(" warning amplified");
 }
 
@@ -207,6 +213,12 @@ static const char *observe(Session *s, int n, char **a)
         point = s->span.point.mode != AX_NONE;
         u = support(&s->span).station;
         if (point) v = s->span.point.v;
+    } else if (!strcmp(a[0], "sample")) {
+        const Observation *h = lookup(s, a[1]);
+        if (!h) return "unknown_handle";
+        if (h->section.revision != s->span.revision) return core_error(AX_STALE);
+        if (!number(a[2], &v)) return "invalid_parameter";
+        u = h->section.u;
     } else if (pick) {
         unsigned x, y;
         if (!s->view) return "view_required";
@@ -220,8 +232,8 @@ static const char *observe(Session *s, int n, char **a)
     int rc = ax_observe(&s->span, u, &section);
     if (rc != AX_OK) return core_error(rc);
     AxPoint p;
-    AxCurve c;
-    rc = point ? ax_point(&s->span, u, v, &p) : ax_read(&s->span, section, &c);
+    AxProfile profile;
+    rc = point ? ax_point(&s->span, u, v, &p) : ax_profile(&s->span, section, &profile);
     if (rc != AX_OK) return core_error(rc);
 
     s->observations[s->serial % HANDLES] = (Observation){section, point, v};
@@ -242,7 +254,12 @@ static const char *observe(Session *s, int n, char **a)
         }
     } else {
         printf(" cubic");
-        for (int i = 0; i < 4; ++i) print_point(c.p[i]);
+        for (int i = 0; i < 4; ++i) print_point(profile.cubic.p[i]);
+        if (profile.local.station) {
+            AxRegion r = profile.local;
+            printf(" plus quintic %.17g %.17g %.17g delta", r.left, r.station, r.right);
+            print_point(profile.delta);
+        }
     }
     putchar('\n');
     return NULL;
@@ -254,6 +271,7 @@ static const char *place(Session *s, int n, char **a)
     const Observation *h = lookup(s, a[1]);
     if (!h) return "unknown_handle";
     if (!h->has_v) return "point_handle_required";
+    if (h->section.revision != s->span.revision) return core_error(AX_STALE);
     uint32_t mode = !strcmp(a[0], "keep-point") ? AX_KEEP : AX_MOVE;
     AxOrigin origin = {0};
     int supplied = n >= 5 && !strcmp(a[n-3], "from");
@@ -264,6 +282,19 @@ static const char *place(Session *s, int n, char **a)
             return "invalid_origin";
         n -= 3;
     }
+    int complete = !strcmp(a[0], "complete");
+    if (complete && (supplied || !s->span.point.mode)) return "invalid_completion";
+    AxResponse response = s->span.point.mode ? s->span.point.response
+                                            : (AxResponse){0, 1, AX_EQUAL_INNER};
+    if (n >= 5 && !strcmp(a[n-3], "local")) {
+        if (!number(a[n-2], &response.left) || !number(a[n-1], &response.right))
+            return "invalid_support";
+        response.rule = AX_LOCAL;
+        n -= 3;
+    } else if (n >= 3 && !strcmp(a[n-1], "cubic")) {
+        response = (AxResponse){0, 1, AX_EQUAL_INNER};
+        --n;
+    } else if (complete) return "syntax";
     double l = 0, r = 1;
     if (s->span.point.mode) {
         l = s->span.point.u.left;
@@ -273,6 +304,11 @@ static const char *place(Session *s, int n, char **a)
         if (!number(a[n-2], &l) || !number(a[n-1], &r)) return "invalid_support";
         n -= 2;
     }
+    if (complete) {
+        if (n != 2 || h->v != s->span.point.v) return "invalid_completion";
+        int rc = ax_complete(&s->span, h->section, l, r, response, &s->proposal);
+        return rc == AX_OK ? NULL : core_error(rc);
+    }
     AxPoint p;
     if (n == 2) {
         int rc = ax_point(&s->span, h->section.u, h->v, &p);
@@ -280,7 +316,8 @@ static const char *place(Session *s, int n, char **a)
         if (!supplied) origin = (AxOrigin){h->section.revision, AX_SNAPSHOT};
     } else if (n != 5) return "syntax";
     else if (!xyz(a+2, &p)) return "invalid_coordinates";
-    int rc = ax_place(&s->span, h->section, mode, h->v, p, l, r, origin, &s->proposal);
+    int rc = ax_place_with(&s->span, h->section, mode, h->v, p, l, r, origin,
+                           response, &s->proposal);
     return rc == AX_OK ? NULL : core_error(rc);
 }
 
@@ -331,7 +368,8 @@ static const char *propose(Session *s, int n, char **a)
         int rc = ax_boundaries(&s->span, *p, *q, &s->proposal);
         if (rc != AX_OK) return core_error(rc);
     } else {
-        int point = !strcmp(a[0], "keep-point") || !strcmp(a[0], "move-point");
+        int point = !strcmp(a[0], "complete") ||
+                    !strcmp(a[0], "keep-point") || !strcmp(a[0], "move-point");
         const char *error = point ? place(s, n, a) : target(s, n, a);
         if (error) return error;
     }
@@ -349,6 +387,17 @@ static const char *propose(Session *s, int n, char **a)
     }
     printf("ok pending %s revision %" PRIu64 " affected %.17g %.17g",
            a[0], next->revision, affected.left, affected.right);
+    double lo = 0, hi = 1;
+    if (!boundaries && (s->span.point.mode || next->point.mode)) {
+        AxResponse r = next->point.mode ? next->point.response : s->span.point.response;
+        lo = r.left;
+        hi = r.right;
+        if (s->span.point.mode) {
+            lo = fmin(lo, s->span.point.response.left);
+            hi = fmax(hi, s->span.point.response.right);
+        }
+    }
+    printf(" affected_v %.17g %.17g", lo, hi);
     describe(next);
     putchar('\n');
     return NULL;
@@ -424,11 +473,11 @@ static const char *command(Session *s, int n, char **a)
     if (!strcmp(cmd, "span") || !strcmp(cmd, "load")) return start(s, n, a);
     if (!s->span.id) return "span_required";
     if (!strcmp(cmd, "section") || !strcmp(cmd, "point") || !strcmp(cmd, "pick") ||
-        !strcmp(cmd, "active"))
+        !strcmp(cmd, "sample") || !strcmp(cmd, "active"))
         return observe(s, n, a);
     if (!strcmp(cmd, "keep") || !strcmp(cmd, "move") ||
         !strcmp(cmd, "keep-point") || !strcmp(cmd, "move-point") ||
-        !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
+        !strcmp(cmd, "complete") || !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
     if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard")) return decide(s, n, a);
     if (!strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
         !strcmp(cmd, "view") || !strcmp(cmd, "preview")) return output(s, n, a);

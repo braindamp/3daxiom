@@ -21,17 +21,22 @@ typedef struct {
     uint32_t kind;
 } AxOrigin;
 
-enum { AX_EQUAL_INNER = 1 };
+enum { AX_EQUAL_INNER = 1, AX_LOCAL };
+typedef struct {
+    double left, right; /* permitted v interval, full [0,1] for equal-inner */
+    uint32_t rule;
+} AxResponse;
 typedef struct {
     AxRegion u;
     double v;
     AxPoint value; /* world position or offset from F(u.station,v), mm */
     AxOrigin origin;
-    uint32_t mode, completion;
+    uint32_t mode;
+    AxResponse response;
 } AxPointDecision;
 enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
-    AX_EXHAUSTED
+    AX_EXHAUSTED, AX_NONCUBIC
 };
 
 typedef struct {
@@ -53,7 +58,22 @@ AxCurve ax_line(AxPoint start, AxPoint end);
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out);
 int ax_validate(const AxSpan *span);
 int ax_observe(const AxSpan *span, double u, AxSection *out);
+/* A derived section snapshot. Add weight(local,v)*delta to cubic when
+   local.station is nonzero. The binding at knot shares the defining value. */
+typedef struct {
+    AxCurve cubic;
+    AxRegion local;
+    AxPoint delta;
+    double knot;
+    AxPoint value;
+} AxProfile;
+
+int ax_profile(const AxSpan *span, AxSection section, AxProfile *out);
+int ax_evaluate(const AxProfile *profile, double v, AxPoint *out);
+/* Exact cubic only. AX_NONCUBIC leaves out untouched. */
 int ax_read(const AxSpan *span, AxSection section, AxCurve *out);
+/* Maximum point response magnitude from the base, in mm (valid point span). */
+double ax_peak(const AxSpan *span);
 int ax_point(const AxSpan *span, double u, double v, AxPoint *out);
 int ax_target(const AxSpan *span, AxSection section, uint32_t mode,
               AxCurve target, double left, double right, AxProposal *out);
@@ -62,6 +82,12 @@ int ax_target(const AxSpan *span, AxSection section, uint32_t mode,
 int ax_place(const AxSpan *span, AxSection section, uint32_t mode, double v,
              AxPoint target, double left, double right, AxOrigin origin,
              AxProposal *out);
+int ax_place_with(const AxSpan *span, AxSection section, uint32_t mode, double v,
+                  AxPoint target, double left, double right, AxOrigin origin,
+                  AxResponse response, AxProposal *out);
+/* Change only support and completion. Preserve the exact retained value. */
+int ax_complete(const AxSpan *span, AxSection section, double left, double right,
+                AxResponse response, AxProposal *out);
 /* Explicitly adopt the WHOLE section through this point. */
 int ax_through(const AxSpan *span, AxSection section, uint32_t mode,
                double v, AxPoint target, double left, double right, AxProposal *out);

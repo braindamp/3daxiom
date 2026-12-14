@@ -2,7 +2,7 @@
 
 [Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
 
-**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a single point or whole section. Local responses in both directions, coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
+**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a single point with local or cubic response, or a whole section. Coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
 
 ## Making and changing unfamiliar form
 

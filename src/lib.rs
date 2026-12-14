@@ -115,6 +115,24 @@ impl RawOrigin {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Completion {
     EqualInner,
+    Local(Interval),
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct Response {
+    left: f64,
+    right: f64,
+    rule: u32,
+}
+
+impl From<Completion> for Response {
+    fn from(completion: Completion) -> Self {
+        match completion {
+            Completion::EqualInner => Self { left: 0.0, right: 1.0, rule: 1 },
+            Completion::Local(Interval { left, right }) => Self { left, right, rule: 2 },
+        }
+    }
 }
 
 /// The requested result at the observed station. Both modes take an absolute
@@ -124,6 +142,8 @@ pub enum Target {
     Curve(Curve),
     /// Retain only this material point. The surrounding curve is provisional.
     Point { v: f64, point: Point, origin: Origin },
+    /// Independent point with a second support interval along v.
+    Local { v: f64, point: Point, origin: Origin, along: Interval },
     /// Place one point with `0 < v < 1` while preserving the section endpoints.
     /// Both interior controls move together. The resulting section supplies
     /// the target.
@@ -201,7 +221,29 @@ struct PointDecision {
     value: Point,
     origin: RawOrigin,
     mode: u32,
-    completion: u32,
+    response: Response,
+}
+
+/// Continuous section snapshot, independent of subsequent revisions.
+#[repr(C)]
+#[derive(Debug)]
+pub struct Profile {
+    cubic: Curve,
+    local: Region,
+    delta: Point,
+    knot: f64,
+    value: Point,
+}
+
+impl Profile {
+    pub fn point(&self, v: f64) -> Result<Point, Error> {
+        // SAFETY: The native evaluator reads a complete snapshot.
+        unsafe { output(|out| ffi::ax_evaluate(self, v, out)) }
+    }
+
+    pub fn cubic(&self) -> Option<Curve> {
+        (self.local.station == 0.0).then_some(self.cubic)
+    }
 }
 
 /// Read-only access shared by accepted geometry and proposal previews.
@@ -258,8 +300,12 @@ impl Span {
                 },
                 value: p.value,
                 origin: p.origin.origin(),
-                completion: match p.completion {
+                completion: match p.response.rule {
                     1 => Completion::EqualInner,
+                    2 => Completion::Local(Interval {
+                        left: p.response.left,
+                        right: p.response.right,
+                    }),
                     _ => unreachable!("invalid native completion"),
                 },
             });
@@ -290,7 +336,14 @@ impl Span {
         unsafe { output(|out| ffi::ax_point(self, u, v, out)) }
     }
 
-    /// Sample a whole material curve without exporting an edit handle.
+    /// Evaluate this section continuously, including local responses.
+    pub fn profile(&self, u: f64) -> Result<Profile, Error> {
+        let section = self.observe(u)?;
+        // SAFETY: Success writes one snapshot with no references.
+        unsafe { output(|out| ffi::ax_profile(self, section, out)) }
+    }
+
+    /// Return the exact cubic or Error::NonCubic for a piecewise section.
     pub fn section(&self, u: f64) -> Result<Curve, Error> {
         self.read(self.observe(u)?)
     }
@@ -403,10 +456,29 @@ impl Session {
                 Target::Point { v, point, origin } => ffi::ax_place(
                     &self.current, section, mode, v, point, left, right, origin.into(), out,
                 ),
+                Target::Local { v, point, origin, along } => ffi::ax_place_with(
+                    &self.current, section, mode, v, point, left, right, origin.into(),
+                    Completion::Local(along).into(), out,
+                ),
                 Target::Through { v, point } => {
                     ffi::ax_through(&self.current, section, mode, v, point, left, right, out)
                 }
             })
+        }
+    }
+
+    /// Revise just the point response, preserving its value and origin.
+    pub fn complete(
+        &self,
+        section: Section,
+        interval: Interval,
+        completion: Completion,
+    ) -> Result<Proposal, Error> {
+        // SAFETY: The current span is immutable and the proposal is separate.
+        unsafe {
+            output(|out| ffi::ax_complete(
+                &self.current, section, interval.left, interval.right, completion.into(), out,
+            ))
         }
     }
 
@@ -442,6 +514,7 @@ pub enum Error {
     Occupied,
     Numeric,
     Exhausted,
+    NonCubic,
     Unknown(c_int),
 }
 
@@ -454,6 +527,7 @@ impl fmt::Display for Error {
             Self::Occupied => "revise the active property or explicitly release it",
             Self::Numeric => "the geometry exceeds the evaluator's numeric range",
             Self::Exhausted => "the span identity or revision space is exhausted",
+            Self::NonCubic => "use a continuous profile for this piecewise section",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -470,6 +544,7 @@ fn check(status: c_int) -> Result<(), Error> {
         4 => Error::Occupied,
         5 => Error::Numeric,
         6 => Error::Exhausted,
+        7 => Error::NonCubic,
         code => Error::Unknown(code),
     })
 }
@@ -487,12 +562,14 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 
 // Mirrors include/axiom.h. C output fields use integer tags, never Rust enums.
 mod ffi {
-    use super::{c_int, Curve, Point, Proposal, RawOrigin, Section, Span};
+    use super::{c_int, Curve, Point, Profile, Proposal, RawOrigin, Response, Section, Span};
 
     extern "C" {
         pub fn ax_line(start: Point, end: Point) -> Curve;
         pub fn ax_create(id: u64, a: Curve, b: Curve, locked: c_int, out: *mut Span) -> c_int;
         pub fn ax_observe(span: *const Span, u: f64, out: *mut Section) -> c_int;
+        pub fn ax_profile(span: *const Span, section: Section, out: *mut Profile) -> c_int;
+        pub fn ax_evaluate(profile: *const Profile, v: f64, out: *mut Point) -> c_int;
         pub fn ax_read(span: *const Span, section: Section, out: *mut Curve) -> c_int;
         pub fn ax_point(span: *const Span, u: f64, v: f64, out: *mut Point) -> c_int;
         pub fn ax_target(
@@ -513,6 +590,26 @@ mod ffi {
             left: f64,
             right: f64,
             origin: RawOrigin,
+            out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_place_with(
+            span: *const Span,
+            section: Section,
+            mode: u32,
+            v: f64,
+            target: Point,
+            left: f64,
+            right: f64,
+            origin: RawOrigin,
+            response: Response,
+            out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_complete(
+            span: *const Span,
+            section: Section,
+            left: f64,
+            right: f64,
+            response: Response,
             out: *mut Proposal,
         ) -> c_int;
         pub fn ax_through(

@@ -11,6 +11,7 @@ const char *ax_error(int status) {
     case AX_PROTECTED: return "the requested change would move a protected endpoint";
     case AX_OCCUPIED:  return "another property is retained; revise it or explicitly release it";
     case AX_NUMERIC:   return "non-finite or out-of-range geometry";
+    case AX_NONCUBIC:  return "piecewise section requires a continuous profile";
     case AX_EXHAUSTED: return "revision counter exhausted";
     default:           return "unknown geometry error";
     }
@@ -91,11 +92,25 @@ static AxPoint residual(const AxSpan *s, const AxPointDecision *p) {
         ? ax_sub(p->value, at(base(s, p->u.station), p->v)) : p->value;
 }
 
+double ax_peak(const AxSpan *s) {
+    if (!s || !s->point.mode || ax_validate(s) != AX_OK) return NAN;
+    const AxPointDecision *p = &s->point;
+    AxPoint d = residual(s, p);
+    if (p->response.rule == AX_EQUAL_INNER)
+        d = ax_mul(inner_change(d, p->v), 0.75);
+    return hypot(d.x, hypot(d.y, d.z));
+}
+
 static int validate_point(const AxSpan *s, const AxPointDecision *p) {
     if (p->mode > AX_MOVE || !valid_region(p->u) || !(p->v > 0 && p->v < 1) ||
-        p->completion != AX_EQUAL_INNER || p->origin.kind > AX_ASSUMPTION)
-        return AX_INVALID;
-    if (!bounded(p->value) || !bounded(inner_change(residual(s, p), p->v)))
+        p->origin.kind > AX_ASSUMPTION) return AX_INVALID;
+    AxResponse r = p->response;
+    if (!valid_region((AxRegion){r.left, p->v, r.right})) return AX_INVALID;
+    if (r.rule == AX_EQUAL_INNER) {
+        if (r.left != 0 || r.right != 1) return AX_INVALID;
+    } else if (r.rule != AX_LOCAL) return AX_INVALID;
+    if (!bounded(p->value)) return AX_NUMERIC;
+    if (r.rule == AX_EQUAL_INNER && !bounded(inner_change(residual(s, p), p->v)))
         return AX_NUMERIC;
     return AX_OK;
 }
@@ -165,12 +180,6 @@ static AxCurve through(AxCurve c, AxPoint change) {
 
 static AxCurve section_at(const AxSpan *s, double u) {
     AxCurve c = base(s, u);
-    const AxPointDecision *p = &s->point;
-    if (p->mode != AX_NONE) {
-        double w = weight(p->u, u);
-        if (!w) return c;
-        return through(c, ax_mul(inner_change(residual(s, p), p->v), w));
-    }
     if (s->mode == AX_NONE) return c;
     double w = weight(s->region, u);
     if (!w) return c;
@@ -181,23 +190,67 @@ static AxCurve section_at(const AxSpan *s, double u) {
     return c;
 }
 
-int ax_read(const AxSpan *s, AxSection ref, AxCurve *out) {
+/* Build once per material section. No control polygon or sampling grid
+   becomes an input to a subsequent decision. */
+static AxProfile profile_at(const AxSpan *s, double u) {
+    AxProfile result = {.cubic=section_at(s, u)};
+    const AxPointDecision *p = &s->point;
+    if (!p->mode) return result;
+    double w = weight(p->u, u);
+    if (!w) return result;
+    if (u == p->u.station) {
+        result.knot = p->v;
+        result.value = p->mode == AX_KEEP ? p->value
+                     : ax_add(at(result.cubic, p->v), p->value);
+    }
+    AxPoint d = residual(s, p);
+    if (p->response.rule == AX_EQUAL_INNER)
+        result.cubic = through(result.cubic, ax_mul(inner_change(d, p->v), w));
+    else if (!same_point(d, (AxPoint){0})) {
+        result.local = (AxRegion){p->response.left, p->v, p->response.right};
+        result.delta = ax_mul(d, w);
+    }
+    return result;
+}
+
+int ax_profile(const AxSpan *s, AxSection ref, AxProfile *out) {
     if (!out) return AX_INVALID;
     int status = resolve(s, ref);
-    if (status == AX_OK) *out = section_at(s, ref.u);
+    if (status == AX_OK) *out = profile_at(s, ref.u);
     return status;
+}
+
+int ax_evaluate(const AxProfile *p, double v, AxPoint *out) {
+    if (!p || !out || !unit(v)) return AX_INVALID;
+    if (p->knot && v == p->knot) {
+        *out = p->value;
+        return AX_OK;
+    }
+    AxPoint x = at(p->cubic, v);
+    if (p->local.station) {
+        double w = weight(p->local, v);
+        if (w) x = ax_add(x, ax_mul(p->delta, w));
+    }
+    *out = x;
+    return AX_OK;
+}
+
+int ax_read(const AxSpan *s, AxSection ref, AxCurve *out) {
+    if (!out) return AX_INVALID;
+    AxProfile p;
+    int status = ax_profile(s, ref, &p);
+    if (status != AX_OK) return status;
+    if (p.local.station) return AX_NONCUBIC;
+    *out = p.cubic;
+    return AX_OK;
 }
 
 int ax_point(const AxSpan *s, double u, double v, AxPoint *out) {
     if (!out || !unit(u) || !unit(v)) return AX_INVALID;
     int status = ax_validate(s);
     if (status != AX_OK) return status;
-    const AxPointDecision *p = &s->point;
-    if (p->mode != AX_NONE && u == p->u.station && v == p->v)
-        *out = p->mode == AX_KEEP ? p->value : ax_add(at(base(s, u), v), p->value);
-    else
-        *out = at(section_at(s, u), v);
-    return status;
+    AxProfile p = profile_at(s, u);
+    return ax_evaluate(&p, v, out);
 }
 
 static int propose(const AxSpan *s, AxSpan candidate, AxProposal *out) {
@@ -230,6 +283,13 @@ int ax_target(const AxSpan *s, AxSection ref, uint32_t mode, AxCurve target,
 int ax_place(const AxSpan *s, AxSection ref, uint32_t mode, double v,
              AxPoint target, double left, double right, AxOrigin origin,
              AxProposal *out) {
+    AxResponse r = {0, 1, AX_EQUAL_INNER};
+    return ax_place_with(s, ref, mode, v, target, left, right, origin, r, out);
+}
+
+int ax_place_with(const AxSpan *s, AxSection ref, uint32_t mode, double v,
+                  AxPoint target, double left, double right, AxOrigin origin,
+                  AxResponse response, AxProposal *out) {
     int status = resolve(s, ref);
     if (status != AX_OK) return status;
     if (!unit(v) || (mode != AX_KEEP && mode != AX_MOVE)) return AX_INVALID;
@@ -240,9 +300,20 @@ int ax_place(const AxSpan *s, AxSection ref, uint32_t mode, double v,
     AxSpan next = *s;
     next.point = (AxPointDecision){
         .u={left, ref.u, right}, .v=v, .origin=origin,
-        .mode=mode, .completion=AX_EQUAL_INNER,
+        .mode=mode, .response=response,
         .value=mode == AX_KEEP ? target : ax_sub(target, at(base(s, ref.u), v))
     };
+    return propose(s, next, out);
+}
+
+int ax_complete(const AxSpan *s, AxSection ref, double left, double right,
+                AxResponse response, AxProposal *out) {
+    int status = resolve(s, ref);
+    if (status != AX_OK) return status;
+    if (!s->point.mode || ref.u != s->point.u.station) return AX_INVALID;
+    AxSpan next = *s;
+    next.point.u = (AxRegion){left, ref.u, right};
+    next.point.response = response;
     return propose(s, next, out);
 }
 
@@ -291,7 +362,9 @@ static int same_source(const AxSpan *a, const AxSpan *b) {
     if (p->mode != q->mode) return 0;
     if (p->mode != AX_NONE)
         return same_region(p->u, q->u) && p->v == q->v &&
-               p->completion == q->completion && same_point(p->value, q->value) &&
+               p->response.rule == q->response.rule &&
+               p->response.left == q->response.left && p->response.right == q->response.right &&
+               same_point(p->value, q->value) &&
                p->origin.kind == q->origin.kind && p->origin.source == q->origin.source;
     return a->mode == AX_NONE ||
            (same_region(a->region, b->region) && same_curve(&a->value, &b->value));

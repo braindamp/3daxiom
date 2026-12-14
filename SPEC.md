@@ -36,6 +36,14 @@ Their combined cubic basis weight at v is exactly the denominator. This reaches 
 
 For `ax_through` Keep and Move apply to the **whole resulting section**. For `ax_place` the two inner control changes are derived afresh. The curve displacement peaks at 1/(4t(1−t)) times the point displacement from the base. Point queries at the decision use the defining value directly. Evaluating a derived cubic independently may differ by rounding.
 
+### Local completion and continuous inspection
+
+`ax_place_with` with AX_LOCAL, Rust `Target::Local` or `local V0 V1` before the optional origin uses the product of two [interval weights](GEOMETRY.md#specify-the-freedom-once). Both intervals strictly contain the selected material coordinate. The point response and its first two derivatives vanish on the rectangle boundary. The peak movement from the base is the point residual magnitude, with no amplification. The CLI reports a bounding rectangle for the union of removed and new support. A base change can affect the whole span.
+
+`complete HANDLE [LEFT RIGHT]` followed by `local V0 V1` or `cubic` revises support and completion without reauthoring the point. The CLI inherits the current point response on a position edit unless overridden. The C and Rust callers select the response explicitly. The cubic response requires the full v interval.
+
+`ax_profile` returns a continuous section snapshot evaluable with `ax_evaluate`. Rust exposes `Span::profile` and `Profile::point`. The CLI returns the cubic and any additional quintic term with `section`. `sample HANDLE V` gives a fresh point handle on that section. A nonzero local term prevents a single-cubic read or named curve snapshot (AX_NONCUBIC). PNG and OBJ sample the profiles and include support limits and stations on both axes. Both remain approximations.
+
 ## Ownership and failure
 
 The accepted span is a value. An edit creates a proposal holding its source and candidate. Only acceptance replaces the source. It requires the same identity, revision and source definition, and advances the revision once. Rendering or exporting leaves the definition unchanged. Transient selections expire on revision changes. A client may explicitly observe the same station again.
@@ -44,4 +52,4 @@ Report invalid input, stale reference, protected property, occupied station, num
 
 ## What crosses a session boundary
 
-Version 2 retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.
+Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.

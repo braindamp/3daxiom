@@ -8,12 +8,11 @@ enum { MAX_STEPS = 512, MAX_ROWS = 2 * MAX_STEPS + 5 };
 /* Split at every change of the response rule. For inspection, sample the
    two transition intervals densely even when the allowed region is tiny.
    At most four round-ups and two extra half-grids fit in MAX_ROWS. */
-static unsigned stations(const AxSpan *span, unsigned steps, unsigned minimum,
+static unsigned stations(AxRegion r, unsigned steps, unsigned minimum,
                          double *u) {
     double cuts[5] = {0, 1};
     unsigned segments = 1;
-    if (span->mode != AX_NONE || span->point.mode != AX_NONE) {
-        AxRegion r = span->point.mode ? span->point.u : span->region;
+    if (r.station) {
         cuts[1] = r.left;
         cuts[2] = r.station;
         cuts[3] = r.right;
@@ -36,15 +35,28 @@ static unsigned stations(const AxSpan *span, unsigned steps, unsigned minimum,
     return n;
 }
 
+static void material_grid(const AxSpan *s, unsigned steps, unsigned minimum,
+                          double *u, double *v, unsigned *rows, unsigned *cols) {
+    const AxPointDecision *p = &s->point;
+    AxRegion along = {0};
+    if (p->mode) along = (AxRegion){p->response.left, p->v, p->response.right};
+    *rows = stations(p->mode ? p->u : s->region, steps, minimum, u);
+    *cols = stations(along, steps, p->response.rule == AX_LOCAL ? minimum : 0, v);
+}
+
 int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
     if (!span || !file || steps < 2 || steps > MAX_STEPS ||
         ax_validate(span) != AX_OK) return 0;
-    double u[MAX_ROWS];
-    unsigned rows = stations(span, steps, 0, u), cols = steps + 1;
+    double u[MAX_ROWS], v[MAX_ROWS];
+    unsigned rows, cols;
+    material_grid(span, steps, 0, u, v, &rows, &cols);
     for (unsigned i = 0; i < rows; ++i) {
+        AxProfile profile;
+        AxSection ref = {span->id, span->revision, u[i]};
+        if (ax_profile(span, ref, &profile) != AX_OK) return 0;
         for (unsigned j = 0; j < cols; ++j) {
             AxPoint p;
-            if (ax_point(span, u[i], (double)j / steps, &p) != AX_OK ||
+            if (ax_evaluate(&profile, v[j], &p) != AX_OK ||
                 !ax_finite(p) ||
                 fprintf(file, "v %.17g %.17g %.17g\n", p.x, p.y, p.z) < 0)
                 return 0;
@@ -52,7 +64,7 @@ int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
     }
     for (unsigned i = 0; i < rows; ++i)
         for (unsigned j = 0; j < cols; ++j)
-            if (fprintf(file, "vt %.17g %.17g\n", u[i], (double)j / steps) < 0)
+            if (fprintf(file, "vt %.17g %.17g\n", u[i], v[j]) < 0)
                 return 0;
     if (fputs("s 1\n", file) == EOF) return 0;
     for (unsigned i = 1; i < rows; ++i) {
@@ -129,21 +141,25 @@ static int project(AxView *view, const AxSpan *span, double az, double el) {
     cam->up = cross(cam->eye, cam->right);
 
     unsigned steps = 64 + view->size/16;
-    double u[MAX_ROWS];
-    view->rows = stations(span, steps, steps/2, u);
-    view->cols = steps+1;
+    double u[MAX_ROWS], along[MAX_ROWS];
+    material_grid(span, steps, steps/2, u, along, &view->rows, &view->cols);
     unsigned count = view->rows * view->cols;
     view->grid = malloc(count * sizeof(Vertex));
     if (!view->grid) return 0;
 
     /* Rebase before applying the camera. A common length unit protects
        the dot products and preserves the aspect ratio and normal field. */
+    AxProfile profile;
     for (unsigned k = 0; k < count; ++k) {
         Vertex *v = view->grid+k;
         v->u = u[k/view->cols];
-        v->v = (double)(k%view->cols) / steps;
+        v->v = along[k%view->cols];
+        if (k%view->cols == 0) {
+            AxSection ref = {span->id, span->revision, v->u};
+            if (ax_profile(span, ref, &profile) != AX_OK) return 0;
+        }
         AxPoint p;
-        if (ax_point(span, v->u, v->v, &p) != AX_OK) return 0;
+        if (ax_evaluate(&profile, v->v, &p) != AX_OK) return 0;
         v->p = ax_sub(p, cam->origin);
         if (!ax_finite(v->p)) return 0;
         cam->unit = fmax(cam->unit, max_abs(v->p));

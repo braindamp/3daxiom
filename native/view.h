@@ -22,8 +22,8 @@ int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v);
 /* Writers return 1 on success. Caller owns, flushes and closes the stream.
    Open the PNG in binary mode. OBJ uses the C numeric locale, millimetres,
    triangle winding along du cross dv and one material UV per vertex.
-   steps (2..512) is the nominal number of subdivisions per axis. The u
-   grid also respects both limits and the station of an active edit. */
+   steps (2..512) is the nominal number of subdivisions per axis. Both axes
+   include the limits and station of each active response. */
 int ax_write_png(const AxView *view, FILE *file);
 int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file);
 
