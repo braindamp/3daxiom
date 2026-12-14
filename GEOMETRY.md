@@ -2,7 +2,7 @@
 
 [Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
 
-**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. General coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
+**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. One point may carry a [live guide condition](SPEC.md#live-projection-condition). General coupled solves and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
 
 ## Making and changing unfamiliar form
 

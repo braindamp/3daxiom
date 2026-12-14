@@ -60,6 +60,16 @@ The first simultaneous evaluator retains up to two interior material points and 
 
 `guide ID X0 Y0 X1 Y1` identifies a finite segment on this image. Both IDs are nonzero. The camera and guide use proposals and explicit acceptance. `project HANDLE` returns the point in source pixels and the distance to the finite segment when present. `compare FILE.svg [SOURCE.png]` draws the accepted wireframe in blue, the proposal in orange and the guide in pink. Both use the same proposed camera, or the accepted camera when there is no proposal. The PNG is optional and its header dimensions must agree. The caller resolves the image ID and supplies the original file. A missing image gives a transparent overlay. The comparison declines nonpositive sampled depths. It does not resolve occlusion.
 
+### Live projection condition
+
+`align HANDLE DX DY DZ` binds a point to the current guide along the world line through its observed position in the supplied nonzero direction. Either sign of travel is allowed. The command accepts optional u bounds, `local V0 V1` or `cubic` and a final `holding HANDLE` for a new independent protection in the same revision. The C and Rust entry points are `ax_align` and `ax_align_holding`, and `Session::align` and `Session::align_holding`.
+
+The point retains its material location, world anchor, direction, design choice of guide, permissions and completion. Revisions to the same guide or camera recompute the [intersection](GEOMETRY.md#the-same-idea-in-a-view). The original anchor survives boundary changes. An accepted position can instead be captured with `keep-point` or `move-point`, ending the live condition. The sole live guide must be released or converted before switching source IDs.
+
+`rebind HANDLE` transfers the correspondence to a previously uncommitted point. The engine removes the old response before taking the new anchor. The CLI inherits the direction, support and completion unless explicitly changed. It declines a location outside the granted region. A bare `camera` reads back the accepted projection matrix.
+
+The geometric operation declines a parallel direction, an underdetermined intersection, unreliable arithmetic, nonpositive depth or an intersection beyond the segment. Only the projection is constrained. A wireframe does not determine visibility. The result carries no claim about occlusion, silhouette membership or true depth.
+
 ## Ownership and failure
 
 The accepted span is a value. An edit creates a proposal holding its source and candidate. Only acceptance replaces the source. It requires the same identity, revision and source definition, and advances the revision once. Rendering or exporting leaves the definition unchanged. Transient selections expire on revision changes. A client may explicitly observe the same station again.
@@ -68,4 +78,4 @@ Report invalid input, stale reference, protected property, occupied station, num
 
 ## What crosses a session boundary
 
-Version 5 adds an external image reference, projection and optional guide. Version 4 stores both point records in material order. Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.
+Version 6 records a live guide condition as an anchor and direction. Version 5 adds an external image reference, projection and optional guide. Version 4 stores both point records in material order. Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.

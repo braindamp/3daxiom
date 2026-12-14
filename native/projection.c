@@ -46,3 +46,51 @@ int ax_project(const AxReference *r, AxPoint p, AxPixel *out) {
     *out = (AxPixel){(double)x, (double)y, (double)depth};
     return AX_OK;
 }
+
+int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
+    if (!out || !ax_finite(d)) return AX_INVALID;
+    AxPixel start;
+    int status = ax_project(r, p, &start);
+    if (status != AX_OK) return status;
+    if (!r->guide) return AX_NO_GUIDE;
+    double m = fmax(fabs(d.x), fmax(fabs(d.y), fabs(d.z)));
+    if (!m) return AX_INVALID;
+    long double dir[3] = {(long double)d.x/m, (long double)d.y/m, (long double)d.z/m};
+
+    /* The image line g passes through both marks. Q^T g is the plane
+       through their rays. Scale the line by its length in pixels. */
+    long double dx = (long double)r->x1-r->x0, dy = (long double)r->y1-r->y0;
+    long double length = hypotl(dx, dy);
+    if (length <= DBL_EPSILON*fmax(r->width, r->height)) return AX_NUMERIC;
+    dx /= length;
+    dy /= length;
+    long double plane[4];
+    for (int j = 0; j < 4; ++j)
+        plane[j] = dx*(r->q[1][j]-(long double)r->y0*r->q[2][j])
+                 - dy*(r->q[0][j]-(long double)r->x0*r->q[2][j]);
+    long double n = hypotl(plane[0], hypotl(plane[1], plane[2]));
+    long double speed = plane[0]*dir[0]+plane[1]*dir[1]+plane[2]*dir[2];
+    long double gap = plane[0]*p.x+plane[1]*p.y+plane[2]*p.z+plane[3];
+    if (!(n > 0) || !isfinite(n) || !isfinite(speed) || !isfinite(gap)) return AX_NUMERIC;
+    if (speed == 0) return gap == 0 ? AX_AMBIGUOUS : AX_PARALLEL;
+    if (fabsl(speed) <= sqrt(DBL_EPSILON)*n*hypotl(dir[0],hypotl(dir[1],dir[2])))
+        return AX_NUMERIC;
+    long double step = -gap/speed;
+    long double x = p.x+step*dir[0], y = p.y+step*dir[1], z = p.z+step*dir[2];
+    if (!(fabsl(x) <= DBL_MAX && fabsl(y) <= DBL_MAX && fabsl(z) <= DBL_MAX))
+        return AX_NUMERIC;
+    AxPoint result = {(double)x, (double)y, (double)z};
+    AxPixel hit;
+    status = ax_project(r, result, &hit);
+    if (status != AX_OK) return status;
+    long double u = (long double)hit.x-r->x0, v = (long double)hit.y-r->y0;
+    long double along = u*dx + v*dy;
+    if ((along < 0 || along > length) &&
+        !(hit.x == r->x1 && hit.y == r->y1)) return AX_OUTSIDE;
+    /* Decline a numerically lost intersection. This is a roundoff guard,
+       not an author-specified image tolerance. */
+    if (fabsl(v*dx-u*dy) > 128*DBL_EPSILON*fmax(r->width, r->height))
+        return AX_NUMERIC;
+    *out = result;
+    return AX_OK;
+}

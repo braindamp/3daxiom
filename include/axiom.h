@@ -14,7 +14,7 @@ typedef struct { AxPoint p[4]; } AxCurve;
 typedef struct { double left, station, right; } AxRegion;
 typedef struct { uint64_t id, revision; double u; } AxSection;
 
-enum { AX_NONE, AX_KEEP, AX_MOVE };
+enum { AX_NONE, AX_KEEP, AX_MOVE, AX_ON_GUIDE };
 enum { AX_DESIGN, AX_SNAPSHOT, AX_EVIDENCE, AX_INFERENCE, AX_ASSUMPTION };
 typedef struct {
     uint64_t source; /* design-local reference, 0 if unspecified */
@@ -30,15 +30,17 @@ typedef struct {
 typedef struct {
     AxRegion u;
     double v;
-    AxPoint value; /* world position or offset from F(u.station,v), mm */
+    AxPoint value; /* position, offset from F or anchor of a guide line, mm */
     AxOrigin origin;
     uint32_t mode;
     AxResponse response;
+    AxPoint direction; /* AX_ON_GUIDE only */
 } AxPointDecision;
 enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
     AX_EXHAUSTED, AX_NONCUBIC, AX_OVERLAP, AX_AMBIGUOUS,
-    AX_REDUNDANT, AX_CONFLICT, AX_NO_CAMERA, AX_BEHIND, AX_NO_GUIDE
+    AX_REDUNDANT, AX_CONFLICT, AX_NO_CAMERA, AX_BEHIND, AX_NO_GUIDE,
+    AX_PARALLEL, AX_OUTSIDE, AX_BOUND
 };
 
 /* Undistorted pinhole projection. Row-major Q maps world mm to image
@@ -50,6 +52,9 @@ typedef struct {
     double x0, y0, x1, y1;
 } AxReference;
 typedef struct { double x, y, depth; } AxPixel;
+/* Geometric intersection only. Visibility is unknown. */
+int ax_intersect(const AxReference *ref, AxPoint anchor, AxPoint direction,
+                 AxPoint *out);
 int ax_check_reference(const AxReference *ref);
 int ax_project(const AxReference *ref, AxPoint point, AxPixel *out);
 
@@ -96,13 +101,20 @@ int ax_profile(const AxSpan *span, AxSection section, AxProfile *out);
 int ax_evaluate(const AxProfile *profile, double v, AxPoint *out);
 /* Exact cubic only. AX_NONCUBIC leaves out untouched. */
 int ax_read(const AxSpan *span, AxSection section, AxCurve *out);
-/* Maximum point response magnitude from the base, in mm (valid point span). */
+/* Peak contribution in mm for a single point. Use ax_influence for a pair. */
 double ax_peak(const AxSpan *span);
 int ax_point(const AxSpan *span, double u, double v, AxPoint *out);
 int ax_target(const AxSpan *span, AxSection section, uint32_t mode,
               AxCurve target, double left, double right, AxProposal *out);
-/* Only the material point is retained. The response may use all three
-   world axes within [left,right] and must vanish at both v endpoints. */
+/* Bind a point to a finite guide along a world direction. With rebind=1,
+   replace the existing correspondence at a new, uncommitted point. */
+int ax_align(const AxSpan *span, AxSection section, double v, AxPoint direction,
+             double left, double right, AxResponse response, int rebind, AxProposal *out);
+int ax_align_holding(const AxSpan *span, AxSection section, double v, AxPoint direction,
+                     double left, double right, AxResponse response,
+                     AxSection held, double held_v, AxProposal *out);
+/* Point placement may use all three world axes inside [left,right]
+   and must vanish at both v endpoints. */
 int ax_place(const AxSpan *span, AxSection section, uint32_t mode, double v,
              AxPoint target, double left, double right, AxOrigin origin,
              AxProposal *out);

@@ -12,12 +12,15 @@ const char *ax_error(int status) {
     case AX_OCCUPIED:  return "this evaluator supports two points and one whole section";
     case AX_NUMERIC:   return "numeric range or conditioning limit; consider local support";
     case AX_OVERLAP:   return "point on retained section unsupported; revise the section explicitly";
+    case AX_PARALLEL:  return "permitted direction is parallel to the guide plane";
+    case AX_OUTSIDE:   return "intersection lies beyond the marked segment";
+    case AX_BOUND:     return "guide is already bound; rebind or release explicitly";
     case AX_NO_CAMERA: return "a calibrated image is required";
     case AX_NO_GUIDE:  return "a marked image segment is required";
     case AX_BEHIND:    return "non-positive projected depth";
     case AX_REDUNDANT: return "the same point decision was supplied twice";
     case AX_CONFLICT:  return "two different positions requested for the same point";
-    case AX_AMBIGUOUS: return "select the retained property to change";
+    case AX_AMBIGUOUS: return "no unique selection or movement";
     case AX_NONCUBIC:  return "piecewise section requires a continuous profile";
     case AX_EXHAUSTED: return "revision counter exhausted";
     default:           return "unknown geometry error";
@@ -94,9 +97,20 @@ static AxPoint inner_change(AxPoint delta, double v) {
     return (AxPoint){delta.x/k, delta.y/k, delta.z/k};
 }
 
+/* Validation establishes that every live projection has a unique result.
+   Keep the world line in the definition and recompute its intersection. */
+static AxPoint position(const AxSpan *s, const AxPointDecision *p) {
+    if (p->mode == AX_MOVE)
+        return ax_add(at(base(s, p->u.station), p->v), p->value);
+    AxPoint result = p->value;
+    if (p->mode == AX_ON_GUIDE)
+        ax_intersect(&s->reference, p->value, p->direction, &result);
+    return result;
+}
+
 static AxPoint residual(const AxSpan *s, const AxPointDecision *p) {
-    return p->mode == AX_KEEP
-        ? ax_sub(p->value, at(base(s, p->u.station), p->v)) : p->value;
+    return p->mode == AX_MOVE ? p->value
+        : ax_sub(position(s, p), at(base(s, p->u.station), p->v));
 }
 
 static int earlier(const AxPointDecision *a, const AxPointDecision *b) {
@@ -155,7 +169,7 @@ static void controls(AxPoint delta, double t, double root, AxPoint *a, AxPoint *
 }
 
 static int validate_point(const AxPointDecision *p) {
-    if (p->mode > AX_MOVE || !valid_region(p->u) || !(p->v > 0 && p->v < 1) ||
+    if (p->mode > AX_ON_GUIDE || !valid_region(p->u) || !(p->v > 0 && p->v < 1) ||
         p->origin.kind > AX_ASSUMPTION) return AX_INVALID;
     AxResponse r = p->response;
     if (!valid_region((AxRegion){r.left, p->v, r.right})) return AX_INVALID;
@@ -173,11 +187,21 @@ int ax_validate(const AxSpan *s) {
         if (status != AX_OK) return status;
     }
     if (!valid_curve(s->a) || !valid_curve(s->b)) return AX_NUMERIC;
+    int guided = 0;
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = s->points+i;
         if (!p->mode) continue;
         int status = validate_point(p);
         if (status != AX_OK) return status;
+        if (p->mode == AX_ON_GUIDE) {
+            if (guided++) return AX_BOUND;
+            AxPoint hit;
+            status = ax_intersect(&s->reference, p->value, p->direction, &hit);
+            if (status != AX_OK) return status;
+            if (!bounded(hit)) return AX_NUMERIC;
+            if (p->origin.kind != AX_DESIGN || p->origin.source != s->reference.guide)
+                return AX_BOUND;
+        }
         if (i && (!s->points[i-1].mode || !earlier(p-1, p))) return AX_INVALID;
         if (s->mode && s->region.station == p->u.station) return AX_OVERLAP;
     }
@@ -307,8 +331,7 @@ static AxProfile profile_at(const AxSpan *s, double u) {
         AxTerm *term = result.terms+i;
         if (u == p->u.station) {
             term->knot = p->v;
-            term->value = p->mode == AX_KEEP ? p->value
-                        : ax_add(at(base(s, u), p->v), p->value);
+            term->value = position(s, p);
         }
         AxPoint d = residual(s, p);
         if (p->response.rule == AX_EQUAL_INNER) {
@@ -384,6 +407,10 @@ int ax_reference(const AxSpan *s, AxReference reference, AxProposal *out) {
     status = ax_check_reference(&reference);
     if (status != AX_OK) return status;
     AxSpan next = *s;
+    for (int i = 0; i < AX_POINTS; ++i)
+        if (s->points[i].mode == AX_ON_GUIDE &&
+            (reference.image != s->reference.image || reference.guide != s->reference.guide))
+            return AX_BOUND;
     next.reference = reference;
     return propose(s, next, out);
 }
@@ -440,6 +467,63 @@ static int put_point(const AxSpan *s, AxSpan *next, const AxPlacement *x) {
     }
     next->points[i] = p;
     return AX_OK;
+}
+
+static int bind_guide(const AxSpan *s, AxSection ref, double v, AxPoint direction,
+                      double left, double right, AxResponse response, int rebind,
+                      const AxSection *held, double held_v, AxProposal *out) {
+    int status = resolve(s, ref);
+    if (status != AX_OK) return status;
+    if (!unit(v) || (rebind != 0 && rebind != 1)) return AX_INVALID;
+    if (!s->reference.guide) return AX_NO_GUIDE;
+    int bound = -1;
+    for (int i = 0; i < AX_POINTS; ++i)
+        if (s->points[i].mode == AX_ON_GUIDE) bound = i;
+    int existing = find_point(s, ref.u, v);
+    AxSpan next = *s;
+    if (rebind) {
+        if (bound < 0) return AX_NO_GUIDE;
+        if (existing >= 0) return AX_OCCUPIED;
+        /* Remove the mistaken correspondence before obtaining a new anchor. */
+        next.points[0] = s->points[1-bound];
+        next.points[1] = (AxPointDecision){0};
+    } else if (bound >= 0 && bound != existing) return AX_BOUND;
+    AxPoint anchor;
+    status = ax_point(&next, ref.u, v, &anchor);
+    if (status != AX_OK) return status;
+    AxPlacement x = {ref, v, anchor, left, right, {s->reference.guide, AX_DESIGN},
+                     response, AX_KEEP};
+    status = put_point(s, &next, &x);
+    if (status != AX_OK) return status;
+    int i = find_point(&next, ref.u, v);
+    if (i < 0) return AX_INVALID;
+    next.points[i].mode = AX_ON_GUIDE;
+    next.points[i].direction = direction;
+    if (held) {
+        status = resolve(s, *held);
+        if (status != AX_OK) return status;
+        if (ref.u == held->u && v == held_v) return AX_AMBIGUOUS;
+        if (find_point(s, held->u, held_v) >= 0) return AX_OCCUPIED;
+        AxPoint fixed;
+        status = ax_point(s, held->u, held_v, &fixed);
+        if (status != AX_OK) return status;
+        AxPlacement hold = {*held, held_v, fixed, 0, 1, {s->revision, AX_SNAPSHOT},
+                            {0, 1, AX_EQUAL_INNER}, AX_KEEP};
+        status = put_point(s, &next, &hold);
+        if (status != AX_OK) return status;
+    }
+    return propose(s, next, out);
+}
+
+int ax_align(const AxSpan *s, AxSection ref, double v, AxPoint direction,
+             double left, double right, AxResponse response, int rebind, AxProposal *out) {
+    return bind_guide(s, ref, v, direction, left, right, response, rebind, NULL, 0, out);
+}
+
+int ax_align_holding(const AxSpan *s, AxSection ref, double v, AxPoint direction,
+                     double left, double right, AxResponse response,
+                     AxSection held, double held_v, AxProposal *out) {
+    return bind_guide(s, ref, v, direction, left, right, response, 0, &held, held_v, out);
 }
 
 int ax_place_with(const AxSpan *s, AxSection ref, uint32_t mode, double v,
@@ -574,6 +658,7 @@ static void include_changes(AxExtent *box, const AxSpan *a, const AxSpan *b) {
             const AxPointDecision *q = b->points+j;
             Basis g = basis(b, (unsigned)j);
             if (p->mode == q->mode && same_point(p->value, q->value) &&
+                (p->mode != AX_ON_GUIDE || same_point(position(a, p), position(b, q))) &&
                 p->response.rule == q->response.rule && f.root == g.root &&
                 same_region(f.u, g.u) && same_region(f.v, g.v)) continue;
         }
@@ -616,6 +701,7 @@ static int same_source(const AxSpan *a, const AxSpan *b) {
         if (p->mode && (!same_region(p->u, q->u) || p->v != q->v ||
             p->response.rule != q->response.rule ||
             p->response.left != q->response.left || p->response.right != q->response.right ||
+            (p->mode == AX_ON_GUIDE && !same_point(p->direction, q->direction)) ||
             !same_point(p->value, q->value) || p->origin.kind != q->origin.kind ||
             p->origin.source != q->origin.source)) return 0;
     }

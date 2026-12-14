@@ -35,6 +35,8 @@ static const char help[] =
     " | boundaries A B | release [HANDLE] | preview FILE.png | accept | discard | info"
     " | view FILE.png [SIZE AZ EL] | pick X Y | obj FILE [STEPS]"
     " | camera IMAGE W H Qx12 | guide ID X0 Y0 X1 Y1 | project HANDLE"
+    " | align HANDLE DX DY DZ [LEFT RIGHT] [local V0 V1] [holding HANDLE]"
+    " | rebind HANDLE [DX DY DZ] [LEFT RIGHT] [local V0 V1]"
     " | compare FILE.svg [SOURCE.png]"
     " | save FILE | load FILE | help | quit";
 
@@ -46,10 +48,11 @@ static const char *core_error(int status)
         [AX_OCCUPIED] = "occupied", [AX_NUMERIC] = "numeric", [AX_EXHAUSTED] = "exhausted",
         [AX_NONCUBIC] = "noncubic", [AX_OVERLAP] = "overlap",
         [AX_AMBIGUOUS] = "ambiguous", [AX_REDUNDANT] = "redundant", [AX_CONFLICT] = "conflict",
-        [AX_NO_CAMERA] = "no_camera", [AX_BEHIND] = "behind", [AX_NO_GUIDE] = "no_guide"
+        [AX_NO_CAMERA] = "no_camera", [AX_BEHIND] = "behind", [AX_NO_GUIDE] = "no_guide",
+        [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_NO_GUIDE) return "geometry_error";
+    if (status <= AX_OK || status > AX_BOUND) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -181,7 +184,7 @@ static const AxPointDecision *retained(const AxSpan *s, double u, double v)
     return NULL;
 }
 
-static const char *const modes[] = {"none", "keep", "move"};
+static const char *const modes[] = {"none", "keep", "move", "guide"};
 
 static void describe_point(const AxSpan *s, unsigned i)
 {
@@ -189,8 +192,14 @@ static void describe_point(const AxSpan *s, unsigned i)
     AxRegion r = p->u;
     printf(" point %u mode %s station %.17g support %.17g %.17g",
            i+1, modes[p->mode], r.station, r.left, r.right);
-    printf(" v %.17g %s", p->v, p->mode == AX_KEEP ? "target" : "offset");
+    printf(" v %.17g %s", p->v, p->mode == AX_ON_GUIDE ? "anchor" :
+           p->mode == AX_KEEP ? "target" : "offset");
     print_point(p->value);
+    if (p->mode == AX_ON_GUIDE) {
+        printf(" direction");
+        print_point(p->direction);
+        printf(" projection_only visibility unknown");
+    }
     AxPoint result;
     if (ax_point(s, r.station, p->v, &result) == AX_OK) {
         printf(" xyz");
@@ -327,7 +336,16 @@ static const char *place(Session *s, int n, char **a)
         n -= 3;
     }
     int complete = !strcmp(a[0], "complete");
+    int rebind = !strcmp(a[0], "rebind");
+    int align = rebind || !strcmp(a[0], "align");
+    if (align && ((rebind && hold) || supplied)) return "syntax";
     const AxPointDecision *prior = retained(&s->span, h->section.u, h->v);
+    if (rebind) {
+        if (prior) return "point_already_retained";
+        for (int i = 0; i < AX_POINTS; ++i)
+            if (s->span.points[i].mode == AX_ON_GUIDE) prior = &s->span.points[i];
+        if (!prior) return "no_correspondence";
+    }
     if (complete && (hold || supplied || !prior)) return "invalid_completion";
     AxResponse response = prior ? prior->response : (AxResponse){0, 1, AX_EQUAL_INNER};
     if (n >= 5 && !strcmp(a[n-3], "local")) {
@@ -347,6 +365,16 @@ static const char *place(Session *s, int n, char **a)
     if (n == 4 || n == 7) {
         if (!number(a[n-2], &l) || !number(a[n-1], &r)) return "invalid_support";
         n -= 2;
+    }
+    if (align) {
+        AxPoint d;
+        if (rebind && n == 2) d = prior->direction;
+        else if (n != 5 || !xyz(a+2, &d)) return "invalid_direction";
+        int rc = hold ? ax_align_holding(&s->span, h->section, h->v, d, l, r, response,
+                                         hold->section, hold->v, &s->proposal)
+                      : ax_align(&s->span, h->section, h->v, d, l, r, response,
+                                 rebind, &s->proposal);
+        return rc == AX_OK ? NULL : core_error(rc);
     }
     if (complete) {
         if (n != 2) return "invalid_completion";
@@ -494,7 +522,8 @@ static const char *propose(Session *s, int n, char **a)
         int rc = ax_boundaries(&s->span, *p, *q, &s->proposal);
         if (rc != AX_OK) return core_error(rc);
     } else {
-        int point = !strcmp(a[0], "complete") ||
+        int point = !strcmp(a[0], "align") || !strcmp(a[0], "rebind") ||
+                    !strcmp(a[0], "complete") ||
                     !strcmp(a[0], "keep-point") || !strcmp(a[0], "move-point");
         const char *error = point ? place(s, n, a) : target(s, n, a);
         if (error) return error;
@@ -597,8 +626,17 @@ static const char *command(Session *s, int n, char **a)
         !strcmp(cmd, "sample") || !strcmp(cmd, "active"))
         return observe(s, n, a);
     if (!strcmp(cmd, "project")) return project(s, n, a);
+    if (!strcmp(cmd, "camera") && n == 1) {
+        const AxReference *r = &s->span.reference;
+        if (!r->image) return core_error(AX_NO_CAMERA);
+        printf("ok camera %" PRIu64 " %" PRIu32 " %" PRIu32, r->image, r->width, r->height);
+        for (int i = 0; i < 12; ++i) printf(" %.17g", r->q[i/4][i%4]);
+        putchar('\n');
+        return NULL;
+    }
     if (!strcmp(cmd, "camera") || !strcmp(cmd, "guide") || !strcmp(cmd, "keep") || !strcmp(cmd, "move") ||
         !strcmp(cmd, "keep-point") || !strcmp(cmd, "move-point") ||
+        !strcmp(cmd, "align") || !strcmp(cmd, "rebind") ||
         !strcmp(cmd, "complete") || !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
     if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard")) return decide(s, n, a);
     if (!strcmp(cmd, "compare") || !strcmp(cmd, "save") || !strcmp(cmd, "obj") ||

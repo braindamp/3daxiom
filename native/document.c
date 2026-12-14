@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char header[] = "3daxiom 5 mm";
-static const char *const modes[] = {"none", "keep", "move"};
+static const char header[] = "3daxiom 6 mm";
+static const char *const modes[] = {"none", "keep", "move", "guide"};
 
 static int write_curve(FILE *file, const char *label, const AxCurve *curve)
 {
@@ -31,6 +31,9 @@ static int write_point(FILE *file, const AxPointDecision *p)
                 p->response.left, p->v, p->response.right,
                 p->value.x, p->value.y, p->value.z, p->origin.kind, p->origin.source,
                 p->response.rule) < 0) return 0;
+    if (p->mode == AX_ON_GUIDE &&
+        fprintf(file, "direction %.17g %.17g %.17g\n",
+                p->direction.x, p->direction.y, p->direction.z) < 0) return 0;
     return 1;
 }
 
@@ -157,7 +160,7 @@ static int read_mode(FILE *file, const char *prefix, uint32_t *mode)
     Line line;
     size_t n = strlen(prefix);
     if (!read_line(file, line) || strncmp(line, prefix, n)) return 0;
-    for (uint32_t m = AX_NONE; m <= AX_MOVE; ++m)
+    for (uint32_t m = AX_NONE; m <= AX_ON_GUIDE; ++m)
         if (!strcmp(line+n, modes[m])) {
             *mode = m;
             return 1;
@@ -182,6 +185,9 @@ static int read_point(FILE *file, AxPointDecision *p, int v2)
     p->origin.kind = (uint32_t)kind;
     if (v2 && completion != AX_EQUAL_INNER) return 0;
     p->response.rule = (uint32_t)completion;
+    if (p->mode == AX_ON_GUIDE &&
+        !read_values(file, "direction ", &p->direction.x, &p->direction.y, &p->direction.z))
+        return 0;
     return 1;
 }
 
@@ -216,13 +222,14 @@ int ax_load(FILE *file, AxSpan *out)
     int v2 = !strcmp(line, "3daxiom 2 mm");
     int v3 = !strcmp(line, "3daxiom 3 mm");
     int current = !strcmp(line, header);
-    if ((!legacy && !v2 && !v3 && !current && strcmp(line, "3daxiom 4 mm")) ||
+    int v5 = !strcmp(line, "3daxiom 5 mm");
+    if ((!legacy && !v2 && !v3 && !v5 && !current && strcmp(line, "3daxiom 4 mm")) ||
         !read_number(file, "id ", &span.id) ||
         !read_number(file, "revision ", &span.revision) ||
         !read_curve(file, "a", &span.a) ||
         !read_curve(file, "b", &span.b) ||
         !read_number(file, "lock_sides ", &lock) || lock > 1 ||
-        !read_mode(file, "mode ", &span.mode))
+        !read_mode(file, "mode ", &span.mode) || span.mode > AX_MOVE)
         return 0;
     span.lock_sides = (uint32_t)lock;
     if (span.mode != AX_NONE) {
@@ -234,8 +241,9 @@ int ax_load(FILE *file, AxSpan *out)
     /* A v1 curve cannot tell us whether it was authored through a point. */
     int count = legacy ? 0 : v2 || v3 ? 1 : AX_POINTS;
     for (int i = 0; i < count; ++i)
-        if (!read_point(file, span.points+i, v2)) return 0;
-    if (current && !read_reference(file, &span.reference)) return 0;
+        if (!read_point(file, span.points+i, v2) ||
+            (!current && span.points[i].mode > AX_MOVE)) return 0;
+    if ((current || v5) && !read_reference(file, &span.reference)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
         fgetc(file) != EOF || ferror(file) || ax_validate(&span) != AX_OK)
         return 0;

@@ -159,6 +159,15 @@ impl From<Curve> for Target {
 /// One retained decision and its granted extent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Retained {
+    OnGuide {
+        u: f64,
+        v: f64,
+        interval: Interval,
+        anchor: Point,
+        direction: Point,
+        guide: u64,
+        completion: Completion,
+    },
     Point {
         u: f64,
         v: f64,
@@ -222,6 +231,7 @@ struct PointDecision {
     origin: RawOrigin,
     mode: u32,
     response: Response,
+    direction: Point,
 }
 
 #[repr(C)]
@@ -369,28 +379,35 @@ impl Span {
 
     /// All decisions in canonical material order, with the whole section first.
     pub fn decisions(&self) -> impl Iterator<Item = Retained> + '_ {
-        self.retained().into_iter().chain(self.points.iter().filter(|p| p.mode != 0).map(|p| {
-            Retained::Point {
-                u: p.u.station,
-                v: p.v,
-                interval: Interval { left: p.u.left, right: p.u.right },
-                mode: match p.mode {
-                    1 => Mode::Keep,
-                    2 => Mode::Move,
-                    _ => unreachable!("invalid native point mode"),
-                },
-                value: p.value,
-                origin: p.origin.origin(),
-                completion: match p.response.rule {
-                    1 => Completion::EqualInner,
-                    2 => Completion::Local(Interval {
-                        left: p.response.left,
-                        right: p.response.right,
-                    }),
-                    _ => unreachable!("invalid native completion"),
-                },
+        let points = self.points.iter().filter(|p| p.mode != 0).map(|p| {
+            let u = p.u.station;
+            let v = p.v;
+            let interval = Interval { left: p.u.left, right: p.u.right };
+            let completion = match p.response.rule {
+                1 => Completion::EqualInner,
+                2 => Completion::Local(Interval {
+                    left: p.response.left,
+                    right: p.response.right,
+                }),
+                _ => unreachable!("invalid native completion"),
+            };
+            if p.mode == 3 {
+                Retained::OnGuide {
+                    u, v, interval, completion, anchor: p.value,
+                    direction: p.direction, guide: p.origin.source,
+                }
+            } else {
+                Retained::Point {
+                    u, v, interval, completion, value: p.value, origin: p.origin.origin(),
+                    mode: match p.mode {
+                        1 => Mode::Keep,
+                        2 => Mode::Move,
+                        _ => unreachable!("invalid native point mode"),
+                    },
+                }
             }
-        }))
+        });
+        self.retained().into_iter().chain(points)
     }
 
     /// The retained whole section, if any. Use decisions() to include points.
@@ -590,6 +607,35 @@ impl Session {
         unsafe { output(|out| ffi::ax_reference(&self.current, reference, out)) }
     }
 
+    /// Bind one point to a projection condition. Rebinding moves an existing
+    /// correspondence to a previously uncommitted point. Visibility is unknown.
+    pub fn align(
+        &self, section: Section, v: f64, direction: Point, interval: Interval,
+        completion: Completion, rebind: bool,
+    ) -> Result<Proposal, Error> {
+        // SAFETY: Native code validates the handle and writes an independent proposal.
+        unsafe {
+            output(|out| ffi::ax_align(
+                &self.current, section, v, direction, interval.left, interval.right,
+                completion.into(), rebind as c_int, out,
+            ))
+        }
+    }
+
+    /// Bind one point and keep another from the same observation revision.
+    pub fn align_holding(
+        &self, section: Section, v: f64, direction: Point, interval: Interval,
+        completion: Completion, held: (Section, f64),
+    ) -> Result<Proposal, Error> {
+        // SAFETY: Both handles are values and success writes one proposal.
+        unsafe {
+            output(|out| ffi::ax_align_holding(
+                &self.current, section, v, direction, interval.left, interval.right,
+                completion.into(), held.0, held.1, out,
+            ))
+        }
+    }
+
     /// Preview new boundaries under the current keep or move decision.
     pub fn replace_boundaries(&self, a: Curve, b: Curve) -> Result<Proposal, Error> {
         // SAFETY: Success writes one proposal separate from the live span.
@@ -639,6 +685,9 @@ pub enum Error {
     NoCamera,
     Behind,
     NoGuide,
+    Parallel,
+    Outside,
+    Bound,
     Unknown(c_int),
 }
 
@@ -659,6 +708,9 @@ impl fmt::Display for Error {
             Self::NoCamera => "a calibrated image is required",
             Self::Behind => "non-positive projected depth",
             Self::NoGuide => "a marked image segment is required",
+            Self::Parallel => "direction parallel to the guide plane",
+            Self::Outside => "intersection beyond the finite guide",
+            Self::Bound => "guide already bound",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -683,6 +735,9 @@ fn check(status: c_int) -> Result<(), Error> {
         12 => Error::NoCamera,
         13 => Error::Behind,
         14 => Error::NoGuide,
+        15 => Error::Parallel,
+        16 => Error::Outside,
+        17 => Error::Bound,
         code => Error::Unknown(code),
     })
 }
@@ -722,6 +777,15 @@ mod ffi {
             target: Curve,
             left: f64,
             right: f64,
+            out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_align(
+            span: *const Span, section: Section, v: f64, direction: Point,
+            left: f64, right: f64, response: Response, rebind: c_int, out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_align_holding(
+            span: *const Span, section: Section, v: f64, direction: Point,
+            left: f64, right: f64, response: Response, held: Section, held_v: f64,
             out: *mut Proposal,
         ) -> c_int;
         pub fn ax_place(

@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**14 December 2026 · Fixed comparison implemented · Native build succeeded**
+**14 December 2026 · First integrated interaction in source · Native build succeeded**
 
 ## Resume here
 
@@ -22,11 +22,11 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A calibrated image and finite guide can now be referenced and compared in source pixels. C library and CLI compiled with warnings treated as errors. Rust compilation and runtime verification remain outstanding. No tests created or run.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. C library and CLI compiled with warnings treated as errors. Rust source updated, toolchain unavailable. No tests created or run. Runtime behaviour and round trips remain unverified.
 
-**Next** — step 5 of the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Connect a known material point and a permitted world direction to the fixed projection. Keep the distinction between projection agreement and visible agreement.
+**Next** — step 6 of the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Let a single contribution supply boundaries, protections and interior decisions. Give alternatives distinct proposal identities and preserve the camera and selection map with each. Allow the author to adopt one property and re-evaluate under current protections. Keep approximate picks distinguishable from exact retained features.
 
-**First integrated objective.** Hold one point and bring another onto a calibrated guide. Use the [local and paired responses](GEOMETRY.md#one-protected-point-and-one-controlled-point) and connect the [projection derivation](GEOMETRY.md#the-same-idea-in-a-view) to a fixed view. Let the author revise either decision or correct the correspondence. Current picks are approximate and limited to our own inspection views.
+**First integrated objective.** Supply the external image ID, dimensions, projection matrix and finite guide. Two inspection handles can express `align` with `holding` on one revision. `project` and `compare` show the geometric consequence under the fixed camera. After acceptance, revise either decision via `active`, correct the guide or change the correspondence with `rebind`. The user still supplies calibration, correspondence and permitted direction. The comparison is a wireframe with unknown visibility. The caller retains the original image.
 
 ### Standing instructions
 
@@ -152,5 +152,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **14 December 2026 · First M1.3 increment.** Append `holding HANDLE` to a point edit to propose both decisions from one revision. Reacquire either by material identity, revise its value or completion and release it independently. The [direct response](GEOMETRY.md#reducing-the-first-simultaneous-system-to-direct-evaluation) can shorten supports or change the provisional cubic to protect another decision. V4 reads all three earlier formats. Overlapping point and section commitments at the same station, multiple sections and general coupled solves remain open.
 
 **14 December 2026 · Fixed comparison.** V5 records an external image ID, dimensions, projection and optional guide. The CLI projects a point and compares wireframes under the same calibration, optionally embedding a supplied PNG. Image interpretation, calibration and source selection remain external.
+
+**14 December 2026 · Live guide.** The retained world line and finite guide determine a projected position. Rebinding removes the previous response before deriving the new anchor. V6 retains the line and reads V1–V5. A projection condition can be replaced by a position or displacement snapshot. No inference of depth or visibility.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.
