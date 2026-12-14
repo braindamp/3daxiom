@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**14 December 2026 · M1.2 implemented · Native build succeeded**
+**14 December 2026 · First M1.3 case implemented · Native build succeeded**
 
 ## Resume here
 
@@ -22,11 +22,11 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md) covers one span with one independent point or whole section. Local and cubic point responses are implemented. The C library and CLI compiled. Rust compilation and runtime verification remain outstanding. No tests created or run.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. Keep and Move survive as independent decisions in the source. C library and CLI compiled with warnings treated as errors. Rust compilation and runtime verification remain outstanding. No tests created or run.
 
-**Next** — M1.3 in the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Resolve simultaneous decisions from one base. Begin with one protected point and one controlled point. Distinguish unsupported combinations from contradictions and numerical limitations.
+**Next** — step 4 of the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Introduce a calibrated image, a finite guide and a fixed comparison projection. Then connect a permitted correction to the point pair. The existing camera auto-frames and the pick map approximates visible triangles. Neither establishes photographic correspondence.
 
-**First integrated objective.** Hold one point and bring another onto a calibrated guide. First add [local responses](GEOMETRY.md#one-protected-point-and-one-controlled-point) and simultaneous decisions. Then connect the [projection derivation](GEOMETRY.md#the-same-idea-in-a-view) to a fixed view. Let the author revise either decision or correct the correspondence. Current picks are approximate and limited to our own inspection views.
+**First integrated objective.** Hold one point and bring another onto a calibrated guide. Use the [local and paired responses](GEOMETRY.md#one-protected-point-and-one-controlled-point) and connect the [projection derivation](GEOMETRY.md#the-same-idea-in-a-view) to a fixed view. Let the author revise either decision or correct the correspondence. Current picks are approximate and limited to our own inspection views.
 
 ### Standing instructions
 
@@ -148,5 +148,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **14 December 2026 · M1.1.** A model can hold an observation with `keep-point`, revise it through `active` and inspect the assumed equal-inner completion. Move keeps the point offset from the underlying span. The v2 document carries the decision, permissions, origin and completion. V1 curves and the `ax_through` operation keep whole-section meaning. A second property still needs simultaneous resolution.
 
 **14 December 2026 · M1.2.** Localise a response in both material directions. `complete` changes the completion while retaining the decision and origin. Continuous profiles support direct inspection, sampling, PNG and OBJ. A single-cubic read can decline a piecewise section. Document v3 reads v1 and v2. The CLI reports both extents and amplification.
+
+**14 December 2026 · First M1.3 increment.** Append `holding HANDLE` to a point edit to propose both decisions from one revision. Reacquire either by material identity, revise its value or completion and release it independently. The [direct response](GEOMETRY.md#reducing-the-first-simultaneous-system-to-direct-evaluation) can shorten supports or change the provisional cubic to protect another decision. V4 reads all three earlier formats. Overlapping point and section commitments at the same station, multiple sections and general coupled solves remain open.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

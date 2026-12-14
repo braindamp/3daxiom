@@ -156,7 +156,7 @@ impl From<Curve> for Target {
     }
 }
 
-/// The single active decision, including the extent over which it acts.
+/// One retained decision and its granted extent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Retained {
     Point {
@@ -224,15 +224,60 @@ struct PointDecision {
     response: Response,
 }
 
+#[repr(C)]
+#[derive(Debug)]
+struct Term {
+    local: Region,
+    delta: Point,
+    knot: f64,
+    value: Point,
+}
+
+/// One point in a simultaneous proposal. Each position is an absolute target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub section: Section,
+    pub v: f64,
+    pub target: Point,
+    pub interval: Interval,
+    pub origin: Origin,
+    pub completion: Completion,
+    pub mode: Mode,
+}
+
+#[repr(C)]
+struct RawPlacement {
+    section: Section,
+    v: f64,
+    target: Point,
+    left: f64,
+    right: f64,
+    origin: RawOrigin,
+    response: Response,
+    mode: u32,
+}
+
+impl From<Placement> for RawPlacement {
+    fn from(p: Placement) -> Self {
+        Self {
+            section: p.section,
+            v: p.v,
+            target: p.target,
+            left: p.interval.left,
+            right: p.interval.right,
+            origin: p.origin.into(),
+            response: p.completion.into(),
+            mode: p.mode as u32,
+        }
+    }
+}
+
 /// Continuous section snapshot, independent of subsequent revisions.
 #[repr(C)]
 #[derive(Debug)]
 pub struct Profile {
     cubic: Curve,
-    local: Region,
-    delta: Point,
-    knot: f64,
-    value: Point,
+    terms: [Term; 2],
 }
 
 impl Profile {
@@ -242,7 +287,7 @@ impl Profile {
     }
 
     pub fn cubic(&self) -> Option<Curve> {
-        (self.local.station == 0.0).then_some(self.cubic)
+        self.terms.iter().all(|t| t.local.station == 0.0).then_some(self.cubic)
     }
 }
 
@@ -259,7 +304,7 @@ pub struct Span {
     value: Curve,
     mode: u32,
     lock_sides: u32,
-    decision: PointDecision,
+    points: [PointDecision; 2],
 }
 
 impl Span {
@@ -286,10 +331,10 @@ impl Span {
         }
     }
 
-    pub fn retained(&self) -> Option<Retained> {
-        let p = &self.decision;
-        if p.mode != 0 {
-            return Some(Retained::Point {
+    /// All decisions in canonical material order, with the whole section first.
+    pub fn decisions(&self) -> impl Iterator<Item = Retained> + '_ {
+        self.retained().into_iter().chain(self.points.iter().filter(|p| p.mode != 0).map(|p| {
+            Retained::Point {
                 u: p.u.station,
                 v: p.v,
                 interval: Interval { left: p.u.left, right: p.u.right },
@@ -308,8 +353,12 @@ impl Span {
                     }),
                     _ => unreachable!("invalid native completion"),
                 },
-            });
-        }
+            }
+        }))
+    }
+
+    /// The retained whole section, if any. Use decisions() to include points.
+    pub fn retained(&self) -> Option<Retained> {
         let u = self.region.station;
         let interval = Interval {
             left: self.region.left,
@@ -432,10 +481,8 @@ impl Session {
         self.current.read(section)
     }
 
-    /// Establish or replace the same property. To change scope or location,
-    /// first accept a [release](Self::release) and observe the new revision.
-    /// A replacement supersedes the old interval too. Points outside the
-    /// new interval return to the base.
+    /// Add a decision or revise the same material property. Both point
+    /// decisions and a whole section at a different station may coexist.
     pub fn propose(
         &self,
         section: Section,
@@ -467,6 +514,13 @@ impl Session {
         }
     }
 
+    /// Both handles refer to the current accepted revision.
+    pub fn propose_pair(&self, pair: [Placement; 2]) -> Result<Proposal, Error> {
+        let values = pair.map(RawPlacement::from);
+        // SAFETY: Both placement records are live until the native call returns.
+        unsafe { output(|out| ffi::ax_place_pair(&self.current, values.as_ptr(), out)) }
+    }
+
     /// Revise just the point response, preserving its value and origin.
     pub fn complete(
         &self,
@@ -482,13 +536,34 @@ impl Session {
         }
     }
 
+    /// Revise one response even when both points share a station.
+    pub fn complete_at(
+        &self, section: Section, v: f64, interval: Interval, completion: Completion,
+    ) -> Result<Proposal, Error> {
+        // SAFETY: Success writes one independent proposal.
+        unsafe {
+            output(|out| ffi::ax_complete_at(
+                &self.current, section, v, interval.left, interval.right, completion.into(), out,
+            ))
+        }
+    }
+
     /// Preview new boundaries under the current keep or move decision.
     pub fn replace_boundaries(&self, a: Curve, b: Curve) -> Result<Proposal, Error> {
         // SAFETY: Success writes one proposal separate from the live span.
         unsafe { output(|out| ffi::ax_boundaries(&self.current, a, b, out)) }
     }
 
-    /// Propose removing the active decision and returning to the base span.
+    /// Select a point with Some(v) or the whole section with None.
+    pub fn release_at(&self, section: Section, v: Option<f64>) -> Result<Proposal, Error> {
+        if v == Some(0.0) {
+            return Err(Error::Invalid);
+        }
+        // SAFETY: Success writes one independent proposal.
+        unsafe { output(|out| ffi::ax_release_at(&self.current, section, v.unwrap_or(0.0), out)) }
+    }
+
+    /// Remove a sole decision. Multiple decisions require release_at().
     /// Returns [`Error::Invalid`] when there is no active decision.
     pub fn release(&self) -> Result<Proposal, Error> {
         // SAFETY: Success writes one proposal separate from the live span.
@@ -515,6 +590,10 @@ pub enum Error {
     Numeric,
     Exhausted,
     NonCubic,
+    Overlap,
+    Ambiguous,
+    Redundant,
+    Conflict,
     Unknown(c_int),
 }
 
@@ -524,10 +603,14 @@ impl fmt::Display for Error {
             Self::Invalid => "invalid definition, parameter, interval or operation",
             Self::Stale => "the reference or proposal belongs to another span or revision",
             Self::Protected => "the change conflicts with a protected boundary or endpoint",
-            Self::Occupied => "revise the active property or explicitly release it",
-            Self::Numeric => "the geometry exceeds the evaluator's numeric range",
+            Self::Occupied => "this evaluator supports two points and one section",
+            Self::Numeric => "numeric range or conditioning limit",
             Self::Exhausted => "the span identity or revision space is exhausted",
             Self::NonCubic => "use a continuous profile for this piecewise section",
+            Self::Overlap => "independent points on a retained section are unsupported",
+            Self::Ambiguous => "select the retained property to change",
+            Self::Redundant => "the same point decision was supplied twice",
+            Self::Conflict => "two different positions requested for the same point",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -545,6 +628,10 @@ fn check(status: c_int) -> Result<(), Error> {
         5 => Error::Numeric,
         6 => Error::Exhausted,
         7 => Error::NonCubic,
+        8 => Error::Overlap,
+        9 => Error::Ambiguous,
+        10 => Error::Redundant,
+        11 => Error::Conflict,
         code => Error::Unknown(code),
     })
 }
@@ -562,7 +649,7 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 
 // Mirrors include/axiom.h. C output fields use integer tags, never Rust enums.
 mod ffi {
-    use super::{c_int, Curve, Point, Profile, Proposal, RawOrigin, Response, Section, Span};
+    use super::{c_int, Curve, Point, Profile, Proposal, RawOrigin, RawPlacement, Response, Section, Span};
 
     extern "C" {
         pub fn ax_line(start: Point, end: Point) -> Curve;
@@ -604,9 +691,21 @@ mod ffi {
             response: Response,
             out: *mut Proposal,
         ) -> c_int;
+        pub fn ax_place_pair(
+            span: *const Span, pair: *const RawPlacement, out: *mut Proposal,
+        ) -> c_int;
         pub fn ax_complete(
             span: *const Span,
             section: Section,
+            left: f64,
+            right: f64,
+            response: Response,
+            out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_complete_at(
+            span: *const Span,
+            section: Section,
+            v: f64,
             left: f64,
             right: f64,
             response: Response,
@@ -623,6 +722,9 @@ mod ffi {
             out: *mut Proposal,
         ) -> c_int;
         pub fn ax_boundaries(span: *const Span, a: Curve, b: Curve, out: *mut Proposal) -> c_int;
+        pub fn ax_release_at(
+            span: *const Span, section: Section, v: f64, out: *mut Proposal,
+        ) -> c_int;
         pub fn ax_release(span: *const Span, out: *mut Proposal) -> c_int;
         pub fn ax_accept(span: *mut Span, proposal: *const Proposal) -> c_int;
     }

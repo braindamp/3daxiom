@@ -9,8 +9,12 @@ const char *ax_error(int status) {
     case AX_INVALID:   return "invalid definition, mode or material coordinate";
     case AX_STALE:     return "source has changed; observe the current revision";
     case AX_PROTECTED: return "the requested change would move a protected endpoint";
-    case AX_OCCUPIED:  return "another property is retained; revise it or explicitly release it";
-    case AX_NUMERIC:   return "non-finite or out-of-range geometry";
+    case AX_OCCUPIED:  return "this evaluator supports two points and one whole section";
+    case AX_NUMERIC:   return "numeric range or conditioning limit; consider local support";
+    case AX_OVERLAP:   return "point on retained section unsupported; revise the section explicitly";
+    case AX_REDUNDANT: return "the same point decision was supplied twice";
+    case AX_CONFLICT:  return "two different positions requested for the same point";
+    case AX_AMBIGUOUS: return "select the retained property to change";
     case AX_NONCUBIC:  return "piecewise section requires a continuous profile";
     case AX_EXHAUSTED: return "revision counter exhausted";
     default:           return "unknown geometry error";
@@ -92,16 +96,62 @@ static AxPoint residual(const AxSpan *s, const AxPointDecision *p) {
         ? ax_sub(p->value, at(base(s, p->u.station), p->v)) : p->value;
 }
 
-double ax_peak(const AxSpan *s) {
-    if (!s || !s->point.mode || ax_validate(s) != AX_OK) return NAN;
-    const AxPointDecision *p = &s->point;
-    AxPoint d = residual(s, p);
-    if (p->response.rule == AX_EQUAL_INNER)
-        d = ax_mul(inner_change(d, p->v), 0.75);
-    return hypot(d.x, hypot(d.y, d.z));
+static int earlier(const AxPointDecision *a, const AxPointDecision *b) {
+    return a->u.station < b->u.station ||
+           (a->u.station == b->u.station && a->v < b->v);
 }
 
-static int validate_point(const AxSpan *s, const AxPointDecision *p) {
+static int find_point(const AxSpan *s, double u, double v) {
+    for (int i = 0; i < AX_POINTS; ++i) {
+        const AxPointDecision *p = s->points+i;
+        if (p->mode && p->u.station == u && p->v == v) return i;
+    }
+    return -1;
+}
+
+/* Cardinal responses by construction. A quintic can end at another
+   decision without changing the granted support or storing a coefficient. */
+static AxRegion stop_at(AxRegion r, double x) {
+    if (x > r.left && x < r.station) r.left = x;
+    if (x < r.right && x > r.station) r.right = x;
+    return r;
+}
+
+AxRegion ax_section_support(const AxSpan *s) {
+    AxRegion r = s->region;
+    for (int i = 0; i < AX_POINTS; ++i)
+        if (s->points[i].mode) r = stop_at(r, s->points[i].u.station);
+    return r;
+}
+
+typedef struct {
+    AxRegion u, v;
+    double root; /* nonzero for the cubic with an additional protected v */
+} Basis;
+
+static Basis basis(const AxSpan *s, unsigned i) {
+    const AxPointDecision *p = s->points+i;
+    Basis b = {p->u, {p->response.left, p->v, p->response.right}, 0};
+    if (s->mode) b.u = stop_at(b.u, s->region.station);
+    const AxPointDecision *q = s->points+(1-i);
+    if (!q->mode || q->v <= b.v.left || q->v >= b.v.right) return b;
+    if (q->u.station != p->u.station) b.u = stop_at(b.u, q->u.station);
+    else if (p->response.rule == AX_LOCAL) b.v = stop_at(b.v, q->v);
+    else b.root = q->v;
+    return b;
+}
+
+/* For t=p->v and protected s=root, the changes are the two interior
+   Bernstein coefficients of v(1-v)(v-s) / (t(1-t)(t-s)) times delta. */
+static void controls(AxPoint delta, double t, double root, AxPoint *a, AxPoint *b) {
+    *a = *b = inner_change(delta, t);
+    if (root && !same_point(delta, (AxPoint){0})) {
+        *a = ax_mul(*a, -root/(t-root));
+        *b = ax_mul(*b, (1-root)/(t-root));
+    }
+}
+
+static int validate_point(const AxPointDecision *p) {
     if (p->mode > AX_MOVE || !valid_region(p->u) || !(p->v > 0 && p->v < 1) ||
         p->origin.kind > AX_ASSUMPTION) return AX_INVALID;
     AxResponse r = p->response;
@@ -109,19 +159,32 @@ static int validate_point(const AxSpan *s, const AxPointDecision *p) {
     if (r.rule == AX_EQUAL_INNER) {
         if (r.left != 0 || r.right != 1) return AX_INVALID;
     } else if (r.rule != AX_LOCAL) return AX_INVALID;
-    if (!bounded(p->value)) return AX_NUMERIC;
-    if (r.rule == AX_EQUAL_INNER && !bounded(inner_change(residual(s, p), p->v)))
-        return AX_NUMERIC;
-    return AX_OK;
+    return bounded(p->value) ? AX_OK : AX_NUMERIC;
 }
 
 int ax_validate(const AxSpan *s) {
     if (!s || !s->id || !s->revision || s->lock_sides > 1 || s->mode > AX_MOVE)
         return AX_INVALID;
     if (!valid_curve(s->a) || !valid_curve(s->b)) return AX_NUMERIC;
-    if (s->point.mode != AX_NONE) {
-        if (s->mode != AX_NONE) return AX_OCCUPIED;
-        return validate_point(s, &s->point);
+    for (int i = 0; i < AX_POINTS; ++i) {
+        const AxPointDecision *p = s->points+i;
+        if (!p->mode) continue;
+        int status = validate_point(p);
+        if (status != AX_OK) return status;
+        if (i && (!s->points[i-1].mode || !earlier(p-1, p))) return AX_INVALID;
+        if (s->mode && s->region.station == p->u.station) return AX_OVERLAP;
+    }
+    for (int i = 0; i < AX_POINTS; ++i) {
+        const AxPointDecision *p = s->points+i;
+        if (!p->mode || p->response.rule == AX_LOCAL) continue;
+        double root = basis(s, i).root;
+        /* Avoid losing half the mantissa to nearly coincident cubic nodes.
+           This is a response limitation, never a tolerance on a target. */
+        if (root && fabs(p->v-root) < sqrt(DBL_EPSILON) &&
+            !same_point(residual(s, p), (AxPoint){0})) return AX_NUMERIC;
+        AxPoint a, b;
+        controls(residual(s, p), p->v, root, &a, &b);
+        if (!bounded(a) || !bounded(b)) return AX_NUMERIC;
     }
     if (s->mode == AX_NONE) return AX_OK;
     if (!valid_region(s->region)) return AX_INVALID;
@@ -133,6 +196,40 @@ int ax_validate(const AxSpan *s) {
             return AX_PROTECTED;
     }
     return AX_OK;
+}
+
+static double lobe(double v, double root) {
+    return v*(1-v)*fabs(v-root);
+}
+
+int ax_influence(const AxSpan *s, unsigned i, AxInfluence *out) {
+    if (!out || i >= AX_POINTS) return AX_INVALID;
+    int status = ax_validate(s);
+    if (status != AX_OK) return status;
+    const AxPointDecision *p = s->points+i;
+    if (!p->mode) return AX_INVALID;
+    Basis b = basis(s, i);
+    AxPoint d = residual(s, p);
+    double gain = 1;
+    if (p->response.rule == AX_EQUAL_INNER) {
+        double peak = 0.25, r = b.root;
+        if (r) {
+            /* The two extrema of v(1-v)(v-r) bracket the protected point. */
+            double k = sqrt(1-r+r*r);
+            peak = fmax(lobe((1+r-k)/3, r), lobe((1+r+k)/3, r)) / fabs(p->v-r);
+        }
+        gain = peak / (p->v*(1-p->v));
+        if (!same_point(d, (AxPoint){0})) d = ax_mul(inner_change(d, p->v), 3*peak);
+    }
+    *out = (AxInfluence){b.u, b.v, gain, hypot(d.x, hypot(d.y, d.z)),
+                         b.root ? AX_CARDINAL : p->response.rule};
+    return AX_OK;
+}
+
+double ax_peak(const AxSpan *s) {
+    AxInfluence impact;
+    return ax_influence(s, 0, &impact) == AX_OK && !s->points[1].mode
+        ? impact.peak_mm : NAN;
 }
 
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out) {
@@ -181,7 +278,7 @@ static AxCurve through(AxCurve c, AxPoint change) {
 static AxCurve section_at(const AxSpan *s, double u) {
     AxCurve c = base(s, u);
     if (s->mode == AX_NONE) return c;
-    double w = weight(s->region, u);
+    double w = weight(ax_section_support(s), u);
     if (!w) return c;
     if (u == s->region.station && s->mode == AX_KEEP) return s->value;
     AxCurve d = displacement(s);
@@ -194,21 +291,29 @@ static AxCurve section_at(const AxSpan *s, double u) {
    becomes an input to a subsequent decision. */
 static AxProfile profile_at(const AxSpan *s, double u) {
     AxProfile result = {.cubic=section_at(s, u)};
-    const AxPointDecision *p = &s->point;
-    if (!p->mode) return result;
-    double w = weight(p->u, u);
-    if (!w) return result;
-    if (u == p->u.station) {
-        result.knot = p->v;
-        result.value = p->mode == AX_KEEP ? p->value
-                     : ax_add(at(result.cubic, p->v), p->value);
-    }
-    AxPoint d = residual(s, p);
-    if (p->response.rule == AX_EQUAL_INNER)
-        result.cubic = through(result.cubic, ax_mul(inner_change(d, p->v), w));
-    else if (!same_point(d, (AxPoint){0})) {
-        result.local = (AxRegion){p->response.left, p->v, p->response.right};
-        result.delta = ax_mul(d, w);
+    for (unsigned i = 0; i < AX_POINTS; ++i) {
+        const AxPointDecision *p = s->points+i;
+        if (!p->mode) break;
+        Basis b = basis(s, i);
+        double w = weight(b.u, u);
+        if (!w) continue;
+        AxTerm *term = result.terms+i;
+        if (u == p->u.station) {
+            term->knot = p->v;
+            term->value = p->mode == AX_KEEP ? p->value
+                        : ax_add(at(base(s, u), p->v), p->value);
+        }
+        AxPoint d = residual(s, p);
+        if (p->response.rule == AX_EQUAL_INNER) {
+            AxPoint left, right;
+            controls(d, p->v, b.root, &left, &right);
+            AxPoint *c = result.cubic.p;
+            c[1] = ax_add(c[1], ax_mul(left, w));
+            c[2] = ax_add(c[2], ax_mul(right, w));
+        } else if (!same_point(d, (AxPoint){0})) {
+            term->local = b.v;
+            term->delta = ax_mul(d, w);
+        }
     }
     return result;
 }
@@ -222,14 +327,17 @@ int ax_profile(const AxSpan *s, AxSection ref, AxProfile *out) {
 
 int ax_evaluate(const AxProfile *p, double v, AxPoint *out) {
     if (!p || !out || !unit(v)) return AX_INVALID;
-    if (p->knot && v == p->knot) {
-        *out = p->value;
-        return AX_OK;
-    }
     AxPoint x = at(p->cubic, v);
-    if (p->local.station) {
-        double w = weight(p->local, v);
-        if (w) x = ax_add(x, ax_mul(p->delta, w));
+    for (int i = 0; i < AX_POINTS; ++i) {
+        const AxTerm *t = p->terms+i;
+        if (t->knot && v == t->knot) {
+            *out = t->value;
+            return AX_OK;
+        }
+        if (t->local.station) {
+            double w = weight(t->local, v);
+            if (w) x = ax_add(x, ax_mul(t->delta, w));
+        }
     }
     *out = x;
     return AX_OK;
@@ -240,7 +348,8 @@ int ax_read(const AxSpan *s, AxSection ref, AxCurve *out) {
     AxProfile p;
     int status = ax_profile(s, ref, &p);
     if (status != AX_OK) return status;
-    if (p.local.station) return AX_NONCUBIC;
+    for (int i = 0; i < AX_POINTS; ++i)
+        if (p.terms[i].local.station) return AX_NONCUBIC;
     *out = p.cubic;
     return AX_OK;
 }
@@ -268,8 +377,7 @@ int ax_target(const AxSpan *s, AxSection ref, uint32_t mode, AxCurve target,
     if (status != AX_OK) return status;
     if (mode != AX_KEEP && mode != AX_MOVE) return AX_INVALID;
     if (ref.u == 0 || ref.u == 1) return AX_PROTECTED;
-    if (s->point.mode != AX_NONE ||
-        (s->mode != AX_NONE && ref.u != s->region.station)) return AX_OCCUPIED;
+    if (s->mode != AX_NONE && ref.u != s->region.station) return AX_OCCUPIED;
     if (!valid_curve(target)) return AX_NUMERIC;
     AxSpan next = *s;
     next.mode = mode;
@@ -287,22 +395,65 @@ int ax_place(const AxSpan *s, AxSection ref, uint32_t mode, double v,
     return ax_place_with(s, ref, mode, v, target, left, right, origin, r, out);
 }
 
+/* Build both rows against the same source. Only validate the combined
+   response after all requested replacements have been installed. */
+static int put_point(const AxSpan *s, AxSpan *next, const AxPlacement *x) {
+    double u = x->section.u, v = x->v;
+    if (s->id != x->section.id || s->revision != x->section.revision) return AX_STALE;
+    if (!unit(u) || !unit(v) || (x->mode != AX_KEEP && x->mode != AX_MOVE))
+        return AX_INVALID;
+    if (u == 0 || u == 1 || v == 0 || v == 1) return AX_PROTECTED;
+    if (!bounded(x->target)) return AX_NUMERIC;
+    if (s->mode && s->region.station == u) return AX_OVERLAP;
+    int i = find_point(next, u, v);
+    if (i < 0) {
+        i = next->points[0].mode ? 1 : 0;
+        if (next->points[i].mode) return AX_OCCUPIED;
+    }
+    AxPointDecision p = {
+        .u={x->left, u, x->right}, .v=v, .origin=x->origin,
+        .mode=x->mode, .response=x->response,
+        .value=x->mode == AX_KEEP ? x->target : ax_sub(x->target, at(base(s, u), v))
+    };
+    int status = validate_point(&p);
+    if (status != AX_OK) return status;
+    if (i == 1 && earlier(&p, next->points)) {
+        next->points[1] = next->points[0];
+        i = 0;
+    }
+    next->points[i] = p;
+    return AX_OK;
+}
+
 int ax_place_with(const AxSpan *s, AxSection ref, uint32_t mode, double v,
                   AxPoint target, double left, double right, AxOrigin origin,
                   AxResponse response, AxProposal *out) {
-    int status = resolve(s, ref);
+    int status = ax_validate(s);
     if (status != AX_OK) return status;
-    if (!unit(v) || (mode != AX_KEEP && mode != AX_MOVE)) return AX_INVALID;
-    if (ref.u == 0 || ref.u == 1 || v == 0 || v == 1) return AX_PROTECTED;
-    if (s->mode != AX_NONE || (s->point.mode != AX_NONE &&
-        (s->point.u.station != ref.u || s->point.v != v))) return AX_OCCUPIED;
-    if (!bounded(target)) return AX_NUMERIC;
     AxSpan next = *s;
-    next.point = (AxPointDecision){
-        .u={left, ref.u, right}, .v=v, .origin=origin,
-        .mode=mode, .response=response,
-        .value=mode == AX_KEEP ? target : ax_sub(target, at(base(s, ref.u), v))
-    };
+    AxPlacement x = {ref, v, target, left, right, origin, response, mode};
+    status = put_point(s, &next, &x);
+    return status == AX_OK ? propose(s, next, out) : status;
+}
+
+int ax_place_pair(const AxSpan *s, const AxPlacement pair[2], AxProposal *out) {
+    if (!pair || !out) return AX_INVALID;
+    int status = ax_validate(s);
+    if (status != AX_OK) return status;
+    AxSpan next = *s;
+    for (int i = 0; i < 2; ++i) {
+        status = put_point(s, &next, pair+i);
+        if (status != AX_OK) return status;
+    }
+    const AxPlacement *a = pair, *b = pair+1;
+    if (a->section.u == b->section.u && a->v == b->v) {
+        if (!same_point(a->target, b->target)) return AX_CONFLICT;
+        if (a->mode != b->mode || a->left != b->left || a->right != b->right ||
+            a->response.rule != b->response.rule || a->response.left != b->response.left ||
+            a->response.right != b->response.right || a->origin.kind != b->origin.kind ||
+            a->origin.source != b->origin.source) return AX_AMBIGUOUS;
+        return AX_REDUNDANT;
+    }
     return propose(s, next, out);
 }
 
@@ -310,10 +461,23 @@ int ax_complete(const AxSpan *s, AxSection ref, double left, double right,
                 AxResponse response, AxProposal *out) {
     int status = resolve(s, ref);
     if (status != AX_OK) return status;
-    if (!s->point.mode || ref.u != s->point.u.station) return AX_INVALID;
+    if (s->points[1].mode && s->points[0].u.station == s->points[1].u.station)
+        return AX_AMBIGUOUS;
+    for (int i = 0; i < AX_POINTS; ++i)
+        if (s->points[i].mode && s->points[i].u.station == ref.u)
+            return ax_complete_at(s, ref, s->points[i].v, left, right, response, out);
+    return AX_INVALID;
+}
+
+int ax_complete_at(const AxSpan *s, AxSection ref, double v, double left,
+                   double right, AxResponse response, AxProposal *out) {
+    int status = resolve(s, ref);
+    if (status != AX_OK) return status;
+    int i = find_point(s, ref.u, v);
+    if (i < 0) return AX_INVALID;
     AxSpan next = *s;
-    next.point.u = (AxRegion){left, ref.u, right};
-    next.point.response = response;
+    next.points[i].u = (AxRegion){left, ref.u, right};
+    next.points[i].response = response;
     return propose(s, next, out);
 }
 
@@ -341,12 +505,28 @@ int ax_boundaries(const AxSpan *s, AxCurve a, AxCurve b, AxProposal *out) {
 int ax_release(const AxSpan *s, AxProposal *out) {
     int status = ax_validate(s);
     if (status != AX_OK) return status;
-    if (s->mode == AX_NONE && s->point.mode == AX_NONE) return AX_INVALID;
+    const AxPointDecision *p = s->points;
+    if (!s->mode && !p->mode) return AX_INVALID;
+    if ((s->mode && p->mode) || s->points[1].mode) return AX_AMBIGUOUS;
+    AxSection ref = {s->id, s->revision, s->mode ? s->region.station : p->u.station};
+    return ax_release_at(s, ref, s->mode ? 0 : p->v, out);
+}
+
+int ax_release_at(const AxSpan *s, AxSection ref, double v, AxProposal *out) {
+    int status = resolve(s, ref);
+    if (status != AX_OK) return status;
     AxSpan next = *s;
-    next.mode = AX_NONE;
-    next.point = (AxPointDecision){0};
-    next.value = (AxCurve){0};
-    next.region = (AxRegion){0};
+    if (v == 0) {
+        if (!s->mode || s->region.station != ref.u) return AX_INVALID;
+        next.mode = AX_NONE;
+        next.value = (AxCurve){0};
+        next.region = (AxRegion){0};
+    } else {
+        int i = find_point(s, ref.u, v);
+        if (i < 0) return AX_INVALID;
+        if (i == 0) next.points[0] = next.points[1];
+        next.points[1] = (AxPointDecision){0};
+    }
     return propose(s, next, out);
 }
 
@@ -354,18 +534,62 @@ static int same_region(AxRegion a, AxRegion b) {
     return a.left == b.left && a.station == b.station && a.right == b.right;
 }
 
+static void include_region(AxExtent *box, AxRegion u, double low, double high) {
+    box->left = fmin(box->left, u.left);
+    box->right = fmax(box->right, u.right);
+    box->low = fmin(box->low, low);
+    box->high = fmax(box->high, high);
+}
+
+/* Check both directions. An unchanged decision may have acquired a
+   different response because a neighbour appeared or disappeared. */
+static void include_changes(AxExtent *box, const AxSpan *a, const AxSpan *b) {
+    if (a->mode) {
+        AxRegion u = ax_section_support(a);
+        if (a->mode != b->mode || !same_curve(&a->value, &b->value) ||
+            !same_region(u, ax_section_support(b))) include_region(box, u, 0, 1);
+    }
+    for (unsigned i = 0; i < AX_POINTS && a->points[i].mode; ++i) {
+        const AxPointDecision *p = a->points+i;
+        Basis f = basis(a, i);
+        int j = find_point(b, p->u.station, p->v);
+        if (j >= 0) {
+            const AxPointDecision *q = b->points+j;
+            Basis g = basis(b, (unsigned)j);
+            if (p->mode == q->mode && same_point(p->value, q->value) &&
+                p->response.rule == q->response.rule && f.root == g.root &&
+                same_region(f.u, g.u) && same_region(f.v, g.v)) continue;
+        }
+        include_region(box, f.u, f.v.left, f.v.right);
+    }
+}
+
+int ax_affected(const AxProposal *proposal, AxExtent *out) {
+    if (!proposal || !out) return 0;
+    const AxSpan *a = &proposal->before, *b = &proposal->after;
+    if (!same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) {
+        *out = (AxExtent){0, 1, 0, 1};
+        return 1;
+    }
+    *out = (AxExtent){1, 0, 1, 0};
+    include_changes(out, a, b);
+    include_changes(out, b, a);
+    return out->right > out->left;
+}
+
 static int same_source(const AxSpan *a, const AxSpan *b) {
     if (a->id != b->id || a->revision != b->revision ||
         a->mode != b->mode || a->lock_sides != b->lock_sides ||
         !same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) return 0;
-    const AxPointDecision *p = &a->point, *q = &b->point;
-    if (p->mode != q->mode) return 0;
-    if (p->mode != AX_NONE)
-        return same_region(p->u, q->u) && p->v == q->v &&
-               p->response.rule == q->response.rule &&
-               p->response.left == q->response.left && p->response.right == q->response.right &&
-               same_point(p->value, q->value) &&
-               p->origin.kind == q->origin.kind && p->origin.source == q->origin.source;
+    for (int i = 0; i < AX_POINTS; ++i) {
+        const AxPointDecision *p = a->points+i, *q = b->points+i;
+        if (p->mode != q->mode) return 0;
+        if (p->mode && (!same_region(p->u, q->u) || p->v != q->v ||
+            p->response.rule != q->response.rule ||
+            p->response.left != q->response.left || p->response.right != q->response.right ||
+            !same_point(p->value, q->value) || p->origin.kind != q->origin.kind ||
+            p->origin.source != q->origin.source)) return 0;
+    }
     return a->mode == AX_NONE ||
            (same_region(a->region, b->region) && same_curve(&a->value, &b->value));
 }

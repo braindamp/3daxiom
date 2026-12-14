@@ -3,45 +3,59 @@
 #include <stdlib.h>
 #include <zlib.h>
 
-enum { MAX_STEPS = 512, MAX_ROWS = 2 * MAX_STEPS + 5 };
+enum { MAX_STEPS = 512, MAX_CUTS = 2 + 3*(AX_POINTS+1),
+       MAX_ROWS = (1+AX_POINTS+1)*MAX_STEPS + MAX_CUTS };
 
-/* Split at every change of the response rule. For inspection, sample the
-   two transition intervals densely even when the allowed region is tiny.
-   At most four round-ups and two extra half-grids fit in MAX_ROWS. */
-static unsigned stations(AxRegion r, unsigned steps, unsigned minimum,
-                         double *u) {
-    double cuts[5] = {0, 1};
-    unsigned segments = 1;
-    if (r.station) {
-        cuts[1] = r.left;
-        cuts[2] = r.station;
-        cuts[3] = r.right;
-        cuts[4] = 1;
-        segments = 4;
-    }
-    unsigned n = 1;
-    u[0] = 0;
-    for (unsigned i = 0; i < segments; ++i) {
-        double a = cuts[i], b = cuts[i+1];
-        if (b <= a) continue;
-        unsigned count = (unsigned)ceil(steps * (b-a));
-        if ((i == 1 || i == 2) && count < minimum) count = minimum;
-        for (unsigned k = 1; k < count; ++k) {
-            double x = a + (b-a) * k / count;
-            if (x > u[n-1] && x < b) u[n++] = x;
+/* Merge the half-interval grids, retaining every knot even when two
+   supports overlap. Each response adds at most two minimum-sized grids. */
+static unsigned stations(const AxRegion *r, unsigned n, unsigned steps,
+                         unsigned minimum, double *out) {
+    double cuts[MAX_CUTS] = {0, 1};
+    unsigned count = 2;
+    for (unsigned i = 0; i < n; ++i) {
+        double limits[] = {r[i].left, r[i].station, r[i].right};
+        for (int k = 0; k < 3; ++k) {
+            unsigned j = 0;
+            while (cuts[j] < limits[k]) ++j;
+            if (cuts[j] == limits[k]) continue;
+            for (unsigned m = count++; m > j; --m) cuts[m] = cuts[m-1];
+            cuts[j] = limits[k];
         }
-        u[n++] = b;
     }
-    return n;
+    unsigned used = 1;
+    out[0] = 0;
+    for (unsigned i = 1; i < count; ++i) {
+        double a = cuts[i-1], b = cuts[i];
+        double divisions = steps*(b-a);
+        for (unsigned j = 0; j < n; ++j) {
+            if (a < r[j].left || b > r[j].right) continue;
+            double length = b <= r[j].station ? r[j].station-r[j].left
+                                              : r[j].right-r[j].station;
+            divisions = fmax(divisions, minimum*((b-a)/length));
+        }
+        unsigned parts = (unsigned)ceil(divisions);
+        for (unsigned k = 1; k < parts; ++k) {
+            double x = a + (b-a)*k/parts;
+            if (x > out[used-1] && x < b) out[used++] = x;
+        }
+        out[used++] = b;
+    }
+    return used;
 }
 
 static void material_grid(const AxSpan *s, unsigned steps, unsigned minimum,
                           double *u, double *v, unsigned *rows, unsigned *cols) {
-    const AxPointDecision *p = &s->point;
-    AxRegion along = {0};
-    if (p->mode) along = (AxRegion){p->response.left, p->v, p->response.right};
-    *rows = stations(p->mode ? p->u : s->region, steps, minimum, u);
-    *cols = stations(along, steps, p->response.rule == AX_LOCAL ? minimum : 0, v);
+    AxRegion across[AX_POINTS+1], along[AX_POINTS];
+    unsigned a = 0, b = 0;
+    if (s->mode) across[a++] = ax_section_support(s);
+    for (unsigned i = 0; i < AX_POINTS && s->points[i].mode; ++i) {
+        AxInfluence field;
+        ax_influence(s, i, &field);
+        across[a++] = field.u;
+        along[b++] = field.v;
+    }
+    *rows = stations(across, a, steps, minimum, u);
+    *cols = stations(along, b, steps, minimum, v);
 }
 
 int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
@@ -90,7 +104,8 @@ typedef struct {
 struct AxView {
     Camera camera;
     unsigned size, rows, cols;
-    double station, point_v, stroke;
+    double station, stroke;
+    double point_u[AX_POINTS], point_v[AX_POINTS];
     Vertex *grid;
     int *visible;
     unsigned char *scanlines;
@@ -253,15 +268,16 @@ static double grid_ink(double u, double scale) {
 }
 
 static AxPoint paint(const Triangle *t, double b, double c, double su, double sv,
-                     double station, double point_v) {
+                     const AxView *view) {
     double u = lerp(t->a->u, t->b->u, b);
     double v = lerp(t->a->v, t->c->v, c);
     AxPoint ink = {14, 38, 53};
-    double d = fabs(u-station);
-    if (point_v >= 0) {
-        double radius = hypot(d*su, (v-point_v)*sv);
+    for (int i = 0; i < AX_POINTS && view->point_u[i]; ++i) {
+        double radius = hypot((u-view->point_u[i])*su, (v-view->point_v[i])*sv);
         if (radius < 5) return radius < 4 ? (AxPoint){255, 171, 49} : ink;
-    } else if (d < 0.025 && d*su < 2.2)
+    }
+    double d = fabs(u-view->station);
+    if (d < 0.025 && d*su < 2.2)
         return d*su < 1.4 ? (AxPoint){255, 171, 49} : ink;
     AxPoint color = ax_add(ax_mul(t->a->rgb, 1-b-c),
                            ax_add(ax_mul(t->b->rgb,b), ax_mul(t->c->rgb,c)));
@@ -309,7 +325,7 @@ static void raster(AxView *view, Sample *band, unsigned first, unsigned end, int
                 if (z <= pixel[s].depth) continue;
                 pixel[s].depth = z;
                 if (s == 0) view->visible[y*view->size+x] = face;
-                AxPoint rgb = paint(&t, wb,wc, su,sv, view->station, view->point_v);
+                AxPoint rgb = paint(&t, wb,wc, su,sv, view);
                 pixel[s].rgb[0] = channel(rgb.x);
                 pixel[s].rgb[1] = channel(rgb.y);
                 pixel[s].rgb[2] = channel(rgb.z);
@@ -366,10 +382,9 @@ AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {
     view->size = size;
     view->stroke = fmax(0.85, size/800.0);
     view->station = span->mode == AX_NONE ? -1 : span->region.station;
-    view->point_v = -1;
-    if (span->point.mode) {
-        view->station = span->point.u.station;
-        view->point_v = span->point.v;
+    for (int i = 0; i < AX_POINTS && span->points[i].mode; ++i) {
+        view->point_u[i] = span->points[i].u.station;
+        view->point_v[i] = span->points[i].v;
     }
     view->visible = calloc(size*size, sizeof(*view->visible));
     view->scanlines = malloc((1+3*size)*size);

@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CURVES = 256, HANDLES = 256, MAX_ARGS = 14 };
+enum { CURVES = 256, HANDLES = 256, MAX_ARGS = 16 };
 typedef struct { char name[64]; AxCurve curve; } Named;
 typedef struct { AxSection section; int has_v; double v; } Observation;
 typedef struct { unsigned size; double az, el; } Camera;
@@ -30,9 +30,9 @@ static const char help[] =
     "ok help mm | line NAME X Y Z X Y Z | cubic NAME (X Y Z)x4"
     " | span ID A B [locked|free] | section U | point U V | snapshot NAME HANDLE"
     " | keep|move HANDLE CURVE [LEFT RIGHT] | keep|move HANDLE X Y Z [LEFT RIGHT]"
-    " | active | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [local V0 V1] [from KIND ID]"
+    " | active [1|2|section] | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [local V0 V1] [from KIND ID] [holding HANDLE]"
     " | complete HANDLE [LEFT RIGHT] cubic|local V0 V1 | sample HANDLE V"
-    " | boundaries A B | release | preview FILE.png | accept | discard | info"
+    " | boundaries A B | release [HANDLE] | preview FILE.png | accept | discard | info"
     " | view FILE.png [SIZE AZ EL] | pick X Y | obj FILE [STEPS]"
     " | save FILE | load FILE | help | quit";
 
@@ -42,10 +42,11 @@ static const char *core_error(int status)
     static const char *const codes[] = {
         [AX_INVALID] = "invalid", [AX_STALE] = "stale", [AX_PROTECTED] = "protected",
         [AX_OCCUPIED] = "occupied", [AX_NUMERIC] = "numeric", [AX_EXHAUSTED] = "exhausted",
-        [AX_NONCUBIC] = "noncubic"
+        [AX_NONCUBIC] = "noncubic", [AX_OVERLAP] = "overlap",
+        [AX_AMBIGUOUS] = "ambiguous", [AX_REDUNDANT] = "redundant", [AX_CONFLICT] = "conflict"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_NONCUBIC) return "geometry_error";
+    if (status <= AX_OK || status > AX_CONFLICT) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -168,21 +169,23 @@ static const char *const origins[] = {
     "design", "snapshot", "evidence", "inference", "assumption"
 };
 
-static AxRegion support(const AxSpan *s)
+static const AxPointDecision *retained(const AxSpan *s, double u, double v)
 {
-    return s->point.mode ? s->point.u : s->region;
+    for (int i = 0; i < AX_POINTS; ++i) {
+        const AxPointDecision *p = s->points+i;
+        if (p->mode && p->u.station == u && p->v == v) return p;
+    }
+    return NULL;
 }
 
-static void describe(const AxSpan *s)
+static const char *const modes[] = {"none", "keep", "move"};
+
+static void describe_point(const AxSpan *s, unsigned i)
 {
-    const AxPointDecision *p = &s->point;
-    const char *modes[] = {"none", "keep", "move"};
-    printf(" mode %s", modes[p->mode ? p->mode : s->mode]);
-    if (!p->mode && !s->mode) return;
-    AxRegion r = support(s);
-    printf(" scope %s station %.17g support %.17g %.17g",
-           p->mode ? "point" : "section", r.station, r.left, r.right);
-    if (!p->mode) return;
+    const AxPointDecision *p = s->points+i;
+    AxRegion r = p->u;
+    printf(" point %u mode %s station %.17g support %.17g %.17g",
+           i+1, modes[p->mode], r.station, r.left, r.right);
     printf(" v %.17g %s", p->v, p->mode == AX_KEEP ? "target" : "offset");
     print_point(p->value);
     AxPoint result;
@@ -190,29 +193,54 @@ static void describe(const AxSpan *s)
         printf(" xyz");
         print_point(result);
     }
-    int local = p->response.rule == AX_LOCAL;
+    AxInfluence field;
+    if (ax_influence(s, i, &field) != AX_OK) return;
+    const char *rule = field.rule == AX_LOCAL ? "local" :
+                       field.rule == AX_CARDINAL ? "protected-cubic" : "equal-inner";
     printf(" from %s %" PRIu64 " completion %s endpoints fixed support_v %.17g %.17g",
-           origins[p->origin.kind], p->origin.source, local ? "local" : "equal-inner",
-           p->response.left, p->response.right);
-    double amplification = local ? 1 : 0.25 / (p->v*(1-p->v));
+           origins[p->origin.kind], p->origin.source, rule, p->response.left, p->response.right);
+    printf(" effective %.17g %.17g %.17g %.17g",
+           field.u.left, field.u.right, field.v.left, field.v.right);
+    double amplification = field.amplification;
     if (isfinite(amplification)) printf(" amplification %.8g", amplification);
     else printf(" amplification out-of-range");
-    printf(" peak_from_base_mm %.8g", ax_peak(s));
+    printf(" peak_contribution_mm %.8g", field.peak_mm);
     if (amplification > 1) printf(" warning amplified");
+}
+
+static void describe(const AxSpan *s)
+{
+    if (!s->mode && !s->points[0].mode) printf(" mode none");
+    if (s->mode) {
+        AxRegion r = ax_section_support(s);
+        printf(" mode %s scope section station %.17g support %.17g %.17g effective %.17g %.17g",
+               modes[s->mode], r.station, s->region.left, s->region.right, r.left, r.right);
+    }
+    for (unsigned i = 0; i < AX_POINTS && s->points[i].mode; ++i) describe_point(s, i);
 }
 
 static const char *observe(Session *s, int n, char **a)
 {
     int pick = !strcmp(a[0], "pick"), point = strcmp(a[0], "section") != 0;
     int active = !strcmp(a[0], "active");
-    if (n != (active ? 1 : point ? 3 : 2)) return "syntax";
+    if (active ? n > 2 : n != (point ? 3 : 2)) return "syntax";
     if (s->serial == UINT64_MAX) return "handle_limit";
     double u, v = 0;
     if (active) {
-        if (!s->span.mode && !s->span.point.mode) return "no_decision";
-        point = s->span.point.mode != AX_NONE;
-        u = support(&s->span).station;
-        if (point) v = s->span.point.v;
+        if (n == 1 && (s->span.points[1].mode || (s->span.mode && s->span.points[0].mode)))
+            return core_error(AX_AMBIGUOUS);
+        point = n == 1 ? !s->span.mode : strcmp(a[1], "section") != 0;
+        if (point) {
+            unsigned index = 1;
+            if (n == 2 && !bounded(a[1], 1, AX_POINTS, &index)) return "syntax";
+            const AxPointDecision *p = &s->span.points[index-1];
+            if (!p->mode) return "no_decision";
+            u = p->u.station;
+            v = p->v;
+        } else {
+            if (!s->span.mode) return "no_decision";
+            u = s->span.region.station;
+        }
     } else if (!strcmp(a[0], "sample")) {
         const Observation *h = lookup(s, a[1]);
         if (!h) return "unknown_handle";
@@ -244,21 +272,19 @@ static const char *observe(Session *s, int n, char **a)
         print_point(p);
         if (pick) {
             if (u == 0 || u == 1 || v == 0 || v == 1) printf(" control protected");
-            else if (s->span.point.mode)
-                printf(" control %s use active", u == s->span.point.u.station &&
-                       v == s->span.point.v ? "current" : "occupied");
-            else if (s->span.mode == AX_NONE) printf(" control available");
-            else printf(" control %s station %.17g",
-                        u == s->span.region.station ? "current" : "occupied",
-                        s->span.region.station);
+            else if (retained(&s->span, u, v)) printf(" control current");
+            else if (s->span.mode && u == s->span.region.station) printf(" control section");
+            else if (s->span.points[1].mode) printf(" control occupied use active");
+            else printf(" control available");
         }
     } else {
         printf(" cubic");
         for (int i = 0; i < 4; ++i) print_point(profile.cubic.p[i]);
-        if (profile.local.station) {
-            AxRegion r = profile.local;
+        for (int i = 0; i < AX_POINTS; ++i) {
+            AxRegion r = profile.terms[i].local;
+            if (!r.station) continue;
             printf(" plus quintic %.17g %.17g %.17g delta", r.left, r.station, r.right);
-            print_point(profile.delta);
+            print_point(profile.terms[i].delta);
         }
     }
     putchar('\n');
@@ -273,6 +299,14 @@ static const char *place(Session *s, int n, char **a)
     if (!h->has_v) return "point_handle_required";
     if (h->section.revision != s->span.revision) return core_error(AX_STALE);
     uint32_t mode = !strcmp(a[0], "keep-point") ? AX_KEEP : AX_MOVE;
+    const Observation *hold = NULL;
+    if (n >= 4 && !strcmp(a[n-2], "holding")) {
+        hold = lookup(s, a[n-1]);
+        if (!hold) return "unknown_handle";
+        if (!hold->has_v) return "point_handle_required";
+        if (hold->section.revision != s->span.revision) return core_error(AX_STALE);
+        n -= 2;
+    }
     AxOrigin origin = {0};
     int supplied = n >= 5 && !strcmp(a[n-3], "from");
     if (supplied) {
@@ -283,9 +317,9 @@ static const char *place(Session *s, int n, char **a)
         n -= 3;
     }
     int complete = !strcmp(a[0], "complete");
-    if (complete && (supplied || !s->span.point.mode)) return "invalid_completion";
-    AxResponse response = s->span.point.mode ? s->span.point.response
-                                            : (AxResponse){0, 1, AX_EQUAL_INNER};
+    const AxPointDecision *prior = retained(&s->span, h->section.u, h->v);
+    if (complete && (hold || supplied || !prior)) return "invalid_completion";
+    AxResponse response = prior ? prior->response : (AxResponse){0, 1, AX_EQUAL_INNER};
     if (n >= 5 && !strcmp(a[n-3], "local")) {
         if (!number(a[n-2], &response.left) || !number(a[n-1], &response.right))
             return "invalid_support";
@@ -296,17 +330,17 @@ static const char *place(Session *s, int n, char **a)
         --n;
     } else if (complete) return "syntax";
     double l = 0, r = 1;
-    if (s->span.point.mode) {
-        l = s->span.point.u.left;
-        r = s->span.point.u.right;
+    if (prior) {
+        l = prior->u.left;
+        r = prior->u.right;
     }
     if (n == 4 || n == 7) {
         if (!number(a[n-2], &l) || !number(a[n-1], &r)) return "invalid_support";
         n -= 2;
     }
     if (complete) {
-        if (n != 2 || h->v != s->span.point.v) return "invalid_completion";
-        int rc = ax_complete(&s->span, h->section, l, r, response, &s->proposal);
+        if (n != 2) return "invalid_completion";
+        int rc = ax_complete_at(&s->span, h->section, h->v, l, r, response, &s->proposal);
         return rc == AX_OK ? NULL : core_error(rc);
     }
     AxPoint p;
@@ -316,8 +350,25 @@ static const char *place(Session *s, int n, char **a)
         if (!supplied) origin = (AxOrigin){h->section.revision, AX_SNAPSHOT};
     } else if (n != 5) return "syntax";
     else if (!xyz(a+2, &p)) return "invalid_coordinates";
-    int rc = ax_place_with(&s->span, h->section, mode, h->v, p, l, r, origin,
+    int rc;
+    if (hold) {
+        /* Only a new hold introduces a snapshot. Never convert an existing
+           Move to Keep or discard its origin as a side effect. */
+        const AxPointDecision *old = retained(&s->span, hold->section.u, hold->v);
+        if (old) return "already_retained";
+        AxPoint fixed;
+        rc = ax_point(&s->span, hold->section.u, hold->v, &fixed);
+        if (rc != AX_OK) return core_error(rc);
+        AxPlacement pair[] = {
+            {h->section, h->v, p, l, r, origin, response, mode},
+            {hold->section, hold->v, fixed, 0, 1, {hold->section.revision, AX_SNAPSHOT},
+             {0, 1, AX_EQUAL_INNER}, AX_KEEP}
+        };
+        rc = ax_place_pair(&s->span, pair, &s->proposal);
+    } else {
+        rc = ax_place_with(&s->span, h->section, mode, h->v, p, l, r, origin,
                            response, &s->proposal);
+    }
     return rc == AX_OK ? NULL : core_error(rc);
 }
 
@@ -358,8 +409,14 @@ static const char *propose(Session *s, int n, char **a)
     if (s->pending) return "pending";
     int boundaries = !strcmp(a[0], "boundaries");
     if (!strcmp(a[0], "release")) {
-        if (n != 1) return "syntax";
-        int rc = ax_release(&s->span, &s->proposal);
+        int rc;
+        if (n == 1) rc = ax_release(&s->span, &s->proposal);
+        else if (n == 2) {
+            const Observation *h = lookup(s, a[1]);
+            if (!h) return "unknown_handle";
+            if (h->has_v && h->v == 0) return "not_retained";
+            rc = ax_release_at(&s->span, h->section, h->has_v ? h->v : 0, &s->proposal);
+        } else return "syntax";
         if (rc != AX_OK) return core_error(rc);
     } else if (boundaries) {
         if (n != 3) return "syntax";
@@ -375,29 +432,12 @@ static const char *propose(Session *s, int n, char **a)
     }
     s->pending = 1;
     const AxSpan *next = &s->proposal.after;
-    /* Shrinking or releasing a support also changes its former footprint. */
-    AxRegion old = support(&s->span);
-    AxRegion affected = next->mode || next->point.mode ? support(next) : old;
-    if (boundaries) {
-        affected.left = 0;
-        affected.right = 1;
-    } else if (s->span.mode || s->span.point.mode) {
-        affected.left = fmin(affected.left, old.left);
-        affected.right = fmax(affected.right, old.right);
-    }
-    printf("ok pending %s revision %" PRIu64 " affected %.17g %.17g",
-           a[0], next->revision, affected.left, affected.right);
-    double lo = 0, hi = 1;
-    if (!boundaries && (s->span.point.mode || next->point.mode)) {
-        AxResponse r = next->point.mode ? next->point.response : s->span.point.response;
-        lo = r.left;
-        hi = r.right;
-        if (s->span.point.mode) {
-            lo = fmin(lo, s->span.point.response.left);
-            hi = fmax(hi, s->span.point.response.right);
-        }
-    }
-    printf(" affected_v %.17g %.17g", lo, hi);
+    AxExtent box;
+    printf("ok pending %s revision %" PRIu64, a[0], next->revision);
+    if (ax_affected(&s->proposal, &box))
+        printf(" affected %.17g %.17g affected_v %.17g %.17g",
+               box.left, box.right, box.low, box.high);
+    else printf(" affected none");
     describe(next);
     putchar('\n');
     return NULL;

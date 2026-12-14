@@ -2,7 +2,7 @@
 
 [Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
 
-**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a single point with local or cubic response, or a whole section. Coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
+**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. General coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
 
 ## Making and changing unfamiliar form
 
@@ -64,6 +64,12 @@ Here F is a completion satisfying the protection, w(a)=1 and w vanishes outside 
 If both point positions are retained targets, evaluate their residuals against a common base. Use the displayed basis for t and the same expression with s and t exchanged for s. Sum the two contributions. This fixes both points without depending on which was supplied first.
 
 The response changes sign across s and can amplify movement when s and t approach one another or t approaches an endpoint. A single polynomial that vanishes over an open interval is identically zero. If part of the curve must remain untouched, use a piecewise response such as the product of two [interval weights](#specify-the-freedom-once), centred at a and t. Choose supports within the granted region and exclude protected points or solve for their preservation together. A local response generally takes the resulting section outside the single-cubic representation. Keep the continuous definition available and disclose any approximation made for a consumer.
+
+### Reducing the first simultaneous system to direct evaluation
+
+For the [first simultaneous evaluator](SPEC.md#simultaneous-decisions), the granted intervals are upper bounds. At distinct stations shorten the quintic on the side of another decision until the other station is a zero, only if the response would reach that decision. At a shared station do the same in v for local terms. For a full cubic, the two inner control changes are −sH/(t−s) and (1−s)H/(t−s), with H = Δ/(3t(1−t)). This is the displayed φ in Bernstein form. Its two interior extrema lie at (1+s ± √(1−s+s²))/3.
+
+Each response is one at its own observation and zero at the others. The observation matrix is therefore the identity, even where interiors of supports overlap. A changed target can reuse the same geometric rule. Adding or removing a decision can change the provisional transition used by its neighbours. Reconstruct the effective intervals from the granted ones each time. This choice assumes freedom to shorten the transition. Prescribed response shapes can still require the coupled equations below.
 
 ## What generalises beyond this surface?
 

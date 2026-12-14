@@ -21,7 +21,8 @@ typedef struct {
     uint32_t kind;
 } AxOrigin;
 
-enum { AX_EQUAL_INNER = 1, AX_LOCAL };
+enum { AX_EQUAL_INNER = 1, AX_LOCAL, AX_CARDINAL };
+enum { AX_POINTS = 2 }; /* first simultaneous evaluator */
 typedef struct {
     double left, right; /* permitted v interval, full [0,1] for equal-inner */
     uint32_t rule;
@@ -36,7 +37,8 @@ typedef struct {
 } AxPointDecision;
 enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
-    AX_EXHAUSTED, AX_NONCUBIC
+    AX_EXHAUSTED, AX_NONCUBIC, AX_OVERLAP, AX_AMBIGUOUS,
+    AX_REDUNDANT, AX_CONFLICT
 };
 
 typedef struct {
@@ -46,7 +48,7 @@ typedef struct {
     AxCurve value; /* KEEP stores the target, MOVE the displacement from base. */
     uint32_t mode; /* whole section only */
     uint32_t lock_sides; /* additionally preserve the spans at v=0 and v=1 */
-    AxPointDecision point; /* independent of the provisional section */
+    AxPointDecision points[AX_POINTS]; /* sorted by (u,v), empty entries last */
 } AxSpan;
 
 /* Value-only API. Inputs must be non-null. Keep proposals separate from the
@@ -61,12 +63,20 @@ int ax_observe(const AxSpan *span, double u, AxSection *out);
 /* A derived section snapshot. Add weight(local,v)*delta to cubic when
    local.station is nonzero. The binding at knot shares the defining value. */
 typedef struct {
-    AxCurve cubic;
     AxRegion local;
     AxPoint delta;
     double knot;
     AxPoint value;
-} AxProfile;
+} AxTerm;
+typedef struct { AxCurve cubic; AxTerm terms[AX_POINTS]; } AxProfile;
+
+typedef struct {
+    AxRegion u, v; /* effective support, inside the granted intervals */
+    double amplification, peak_mm; /* individual contribution from base */
+    uint32_t rule;
+} AxInfluence;
+AxRegion ax_section_support(const AxSpan *span); /* valid section span */
+int ax_influence(const AxSpan *span, unsigned index, AxInfluence *out);
 
 int ax_profile(const AxSpan *span, AxSection section, AxProfile *out);
 int ax_evaluate(const AxProfile *profile, double v, AxPoint *out);
@@ -85,14 +95,33 @@ int ax_place(const AxSpan *span, AxSection section, uint32_t mode, double v,
 int ax_place_with(const AxSpan *span, AxSection section, uint32_t mode, double v,
                   AxPoint target, double left, double right, AxOrigin origin,
                   AxResponse response, AxProposal *out);
+/* Two absolute placements on the same accepted revision. */
+typedef struct {
+    AxSection section;
+    double v;
+    AxPoint target;
+    double left, right;
+    AxOrigin origin;
+    AxResponse response;
+    uint32_t mode;
+} AxPlacement;
+int ax_place_pair(const AxSpan *span, const AxPlacement pair[2], AxProposal *out);
 /* Change only support and completion. Preserve the exact retained value. */
 int ax_complete(const AxSpan *span, AxSection section, double left, double right,
                 AxResponse response, AxProposal *out);
+int ax_complete_at(const AxSpan *span, AxSection section, double v,
+                   double left, double right, AxResponse response, AxProposal *out);
 /* Explicitly adopt the WHOLE section through this point. */
 int ax_through(const AxSpan *span, AxSection section, uint32_t mode,
                double v, AxPoint target, double left, double right, AxProposal *out);
 int ax_boundaries(const AxSpan *span, AxCurve a, AxCurve b, AxProposal *out);
+/* v = 0 selects the whole section. Bare release requires one decision. */
+int ax_release_at(const AxSpan *span, AxSection section, double v, AxProposal *out);
 int ax_release(const AxSpan *span, AxProposal *out);
+/* Conservative material bounds of changing responses, including removal.
+   Returns zero for no change to the response fields or their values. */
+typedef struct { double left, right, low, high; } AxExtent;
+int ax_affected(const AxProposal *proposal, AxExtent *out);
 int ax_accept(AxSpan *span, const AxProposal *proposal);
 
 #ifdef __cplusplus

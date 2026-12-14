@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char header[] = "3daxiom 3 mm";
+static const char header[] = "3daxiom 4 mm";
 static const char *const modes[] = {"none", "keep", "move"};
 
 static int write_curve(FILE *file, const char *label, const AxCurve *curve)
@@ -17,6 +17,20 @@ static int write_curve(FILE *file, const char *label, const AxCurve *curve)
                     p->x, p->y, p->z) < 0)
             return 0;
     }
+    return 1;
+}
+
+static int write_point(FILE *file, const AxPointDecision *p)
+{
+    if (fprintf(file, "point %s\n", modes[p->mode]) < 0) return 0;
+    if (p->mode != AX_NONE &&
+        fprintf(file, "u %.17g %.17g %.17g\nv %.17g %.17g %.17g\n"
+                      "xyz %.17g %.17g %.17g\norigin %" PRIu32 "\nsource %" PRIu64
+                      "\ncompletion %" PRIu32 "\n",
+                p->u.left, p->u.station, p->u.right,
+                p->response.left, p->v, p->response.right,
+                p->value.x, p->value.y, p->value.z, p->origin.kind, p->origin.source,
+                p->response.rule) < 0) return 0;
     return 1;
 }
 
@@ -38,16 +52,8 @@ int ax_save(FILE *file, const AxSpan *span)
             !write_curve(file, "value", &span->value))
             return 0;
     }
-    const AxPointDecision *p = &span->point;
-    if (fprintf(file, "point %s\n", modes[p->mode]) < 0) return 0;
-    if (p->mode != AX_NONE &&
-        fprintf(file, "u %.17g %.17g %.17g\nv %.17g %.17g %.17g\n"
-                      "xyz %.17g %.17g %.17g\norigin %" PRIu32 "\nsource %" PRIu64
-                      "\ncompletion %" PRIu32 "\n",
-                p->u.left, p->u.station, p->u.right,
-                p->response.left, p->v, p->response.right,
-                p->value.x, p->value.y, p->value.z, p->origin.kind, p->origin.source,
-                p->response.rule) < 0) return 0;
+    for (int i = 0; i < AX_POINTS; ++i)
+        if (!write_point(file, span->points+i)) return 0;
     return fputs("end\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
 }
 
@@ -175,7 +181,8 @@ int ax_load(FILE *file, AxSpan *out)
     if (!file || !out || !read_line(file, line)) return 0;
     int legacy = !strcmp(line, "3daxiom 1 mm");
     int v2 = !strcmp(line, "3daxiom 2 mm");
-    if ((!legacy && !v2 && strcmp(line, header)) ||
+    int v3 = !strcmp(line, "3daxiom 3 mm");
+    if ((!legacy && !v2 && !v3 && strcmp(line, header)) ||
         !read_number(file, "id ", &span.id) ||
         !read_number(file, "revision ", &span.revision) ||
         !read_curve(file, "a", &span.a) ||
@@ -191,7 +198,9 @@ int ax_load(FILE *file, AxSpan *out)
             return 0;
     }
     /* A v1 curve cannot tell us whether it was authored through a point. */
-    if (!legacy && !read_point(file, &span.point, v2)) return 0;
+    int count = legacy ? 0 : v2 || v3 ? 1 : AX_POINTS;
+    for (int i = 0; i < count; ++i)
+        if (!read_point(file, span.points+i, v2)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
         fgetc(file) != EOF || ferror(file) || ax_validate(&span) != AX_OK)
         return 0;

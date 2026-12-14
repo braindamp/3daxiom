@@ -16,13 +16,13 @@ At station a the base section is the pointwise interpolation F(a) between A and 
 |---|---|---|
 | Keep | Target curve T in the world frame | Recompute D = T − F(a). The section stays at T. |
 | Move | Displacement curve D = T − F(a) in the world frame | Retain D. The section follows the changed span. |
-| Release | No active section | The original interpolation rule applies everywhere. |
+| Release | Remove that section | Remaining point decisions still apply. |
 
 An edit at the same station replaces its decision. A different station requires explicit release. Replacing the interval can change the union of the old and new intervals. The protected u edges always agree with the current boundaries. Optional locked v sides require both section endpoints to agree with the base exactly. The lock protects the response relative to the current boundaries. It does not forbid an explicit boundary replacement.
 
 ## Direct point control
 
-**Point scope.** `ax_place` and Rust `Target::Point` retain the material coordinates (a,t) and one world position (Keep) or offset from F(a,t) (Move). Both take an absolute target. Only that point is committed. A boundary change recomputes the provisional section from the current base and that decision. The response may use all three world axes inside the u interval. Both v endpoints stay on the base, even with free sides. The engine can revise this point or release it. Switching scope or location requires explicit release while only one decision is supported.
+**Point scope.** `ax_place` and Rust `Target::Point` retain the material coordinates (a,t) and one world position (Keep) or offset from F(a,t) (Move). Both take an absolute target. Only that point is committed. A boundary change recomputes the provisional section from the current base and that decision. The response may use all three world axes inside the u interval. Both v endpoints stay on the base, even with free sides. The engine can revise this point or release it independently.
 
 `keep-point HANDLE` holds an observation at its current position. `move-point HANDLE` retains its current offset. Either accepts an absolute X Y Z, optional LEFT RIGHT in u and an optional `from KIND ID`. A supplied position defaults to design with source 0. An omitted position defaults to a snapshot of the observed revision. Other origins are evidence, inference and assumption. The source is a design-local unsigned 64-bit reference. The record carries no external data or live link. A pick establishes approximate material coordinates once. `active` returns the exact retained reference at the current revision, including after reload. `info` and the proposal report scope, point value, origin and completion.
 
@@ -34,7 +34,7 @@ A desired position at a material point can define a section without exposing its
 
 Their combined cubic basis weight at v is exactly the denominator. This reaches the requested position in real arithmetic, keeps both endpoints fixed and preserves the difference between the two inner controls. It chooses one particular response out of infinitely many. Near an endpoint the required movement of the surrounding curve can be large. The returned section and proposal remain inspectable before acceptance. Endpoint motion requires explicit editing of a boundary or an unlocked whole section.
 
-For `ax_through` Keep and Move apply to the **whole resulting section**. For `ax_place` the two inner control changes are derived afresh. The curve displacement peaks at 1/(4t(1−t)) times the point displacement from the base. Point queries at the decision use the defining value directly. Evaluating a derived cubic independently may differ by rounding.
+For `ax_through` Keep and Move apply to the **whole resulting section**. For `ax_place` the two inner control changes are derived afresh. For a lone point the curve displacement peaks at 1/(4t(1−t)) times the point displacement from the base. Point queries at the decision use the defining value directly. Evaluating a derived cubic independently may differ by rounding.
 
 ### Local completion and continuous inspection
 
@@ -44,12 +44,22 @@ For `ax_through` Keep and Move apply to the **whole resulting section**. For `ax
 
 `ax_profile` returns a continuous section snapshot evaluable with `ax_evaluate`. Rust exposes `Span::profile` and `Profile::point`. The CLI returns the cubic and any additional quintic term with `section`. `sample HANDLE V` gives a fresh point handle on that section. A nonzero local term prevents a single-cubic read or named curve snapshot (AX_NONCUBIC). PNG and OBJ sample the profiles and include support limits and stations on both axes. Both remain approximations.
 
+### Simultaneous decisions
+
+The first simultaneous evaluator retains up to two interior material points and one whole section at a distinct station. A new point adds a decision. A request at the exact same (u,v) replaces that decision. Independent targets and offsets are always resolved against the same base. Snapshotting an observation and revising a decision are explicit acts that depend on the accepted revision.
+
+- `ax_place_pair` and Rust `Session::propose_pair` propose two absolute placements together. Append `holding HANDLE` to a CLI point edit to keep a second, previously unretained observation from the same revision. The hold takes a snapshot with full cubic permission. Existing decisions already participate. One acceptance advances the revision once.
+- `info` numbers the points by (u,v). `active 1`, `active 2` and `active section` bind fresh handles. Numbers are current lookup positions and can change. Identity follows the material location. `release HANDLE` selects one decision. Unqualified release or lookup requires a single decision. Rust `Span::decisions` enumerates all decisions and `retained` reads the whole section alone.
+- A quintic tapers to zero at another station where that response would change a decision. On a shared station, local terms stop at the other point and full-width cubic terms use the [protected-point response](GEOMETRY.md#one-protected-point-and-one-controlled-point). A cubic with a second node closer than √DBL_EPSILON in v and nonzero residual returns AX_NUMERIC. Local terms do not require division by node separation.
+- `ax_influence` gives the effective support and peak magnitude of each contribution. `ax_affected` bounds changed responses before and after the proposal, including changes to neighbours and removed support. These are conservative extents in material coordinates. The sum of overlapping fields can have a different peak.
+- Duplicate pair inputs return AX_REDUNDANT for identical requests, AX_CONFLICT for incompatible positions and AX_AMBIGUOUS for competing meanings at the same position. An independent point on a whole section returns AX_OVERLAP. This evaluator cannot reconcile those scopes yet. AX_OCCUPIED identifies a capacity limit.
+
 ## Ownership and failure
 
 The accepted span is a value. An edit creates a proposal holding its source and candidate. Only acceptance replaces the source. It requires the same identity, revision and source definition, and advances the revision once. Rendering or exporting leaves the definition unchanged. Transient selections expire on revision changes. A client may explicitly observe the same station again.
 
-Report invalid input, stale reference, protected property, occupied station, numeric limitation and revision exhaustion separately. Missing support for a second simultaneous target is an implementation limit. It implies nothing about the feasibility of the shape. A surface can be finite and still fold, intersect itself or have no enclosed volume. The engine makes no solid or manufacturing guarantee.
+Report invalid input, stale reference, protected property, occupied station, numeric limitation and revision exhaustion separately. An unsupported combination implies nothing about the feasibility of the shape. A surface can be finite and still fold, intersect itself or have no enclosed volume. The engine makes no solid or manufacturing guarantee.
 
 ## What crosses a session boundary
 
-Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.
+Version 4 stores both point records in material order. Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.
