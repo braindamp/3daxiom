@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char header[] = "3daxiom 4 mm";
+static const char header[] = "3daxiom 5 mm";
 static const char *const modes[] = {"none", "keep", "move"};
 
 static int write_curve(FILE *file, const char *label, const AxCurve *curve)
@@ -54,6 +54,18 @@ int ax_save(FILE *file, const AxSpan *span)
     }
     for (int i = 0; i < AX_POINTS; ++i)
         if (!write_point(file, span->points+i)) return 0;
+    const AxReference *r = &span->reference;
+    if (fprintf(file, "image %" PRIu64 "\n", r->image) < 0) return 0;
+    if (r->image) {
+        if (fprintf(file, "width %" PRIu32 "\nheight %" PRIu32 "\n", r->width, r->height) < 0)
+            return 0;
+        for (int i = 0; i < 3; ++i)
+            if (fprintf(file, "row %.17g %.17g %.17g\nbias %.17g\n",
+                        r->q[i][0], r->q[i][1], r->q[i][2], r->q[i][3]) < 0) return 0;
+        if (fprintf(file, "guide %" PRIu64 "\n", r->guide) < 0) return 0;
+        if (r->guide && fprintf(file, "x0 %.17g\ny0 %.17g\nx1 %.17g\ny1 %.17g\n",
+                                r->x0, r->y0, r->x1, r->y1) < 0) return 0;
+    }
     return fputs("end\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
 }
 
@@ -173,6 +185,27 @@ static int read_point(FILE *file, AxPointDecision *p, int v2)
     return 1;
 }
 
+static int read_reference(FILE *file, AxReference *r)
+{
+    if (!read_number(file, "image ", &r->image)) return 0;
+    if (!r->image) return 1;
+    uint64_t w, h;
+    if (!read_number(file, "width ", &w) || w > UINT32_MAX ||
+        !read_number(file, "height ", &h) || h > UINT32_MAX) return 0;
+    r->width = (uint32_t)w;
+    r->height = (uint32_t)h;
+    for (int i = 0; i < 3; ++i) {
+        double *q = r->q[i];
+        if (!read_values(file, "row ", q, q+1, q+2) ||
+            !read_values(file, "bias ", q+3, NULL, NULL)) return 0;
+    }
+    if (!read_number(file, "guide ", &r->guide)) return 0;
+    return !r->guide || (read_values(file, "x0 ", &r->x0, NULL, NULL) &&
+                         read_values(file, "y0 ", &r->y0, NULL, NULL) &&
+                         read_values(file, "x1 ", &r->x1, NULL, NULL) &&
+                         read_values(file, "y1 ", &r->y1, NULL, NULL));
+}
+
 int ax_load(FILE *file, AxSpan *out)
 {
     AxSpan span = {0};
@@ -182,7 +215,8 @@ int ax_load(FILE *file, AxSpan *out)
     int legacy = !strcmp(line, "3daxiom 1 mm");
     int v2 = !strcmp(line, "3daxiom 2 mm");
     int v3 = !strcmp(line, "3daxiom 3 mm");
-    if ((!legacy && !v2 && !v3 && strcmp(line, header)) ||
+    int current = !strcmp(line, header);
+    if ((!legacy && !v2 && !v3 && !current && strcmp(line, "3daxiom 4 mm")) ||
         !read_number(file, "id ", &span.id) ||
         !read_number(file, "revision ", &span.revision) ||
         !read_curve(file, "a", &span.a) ||
@@ -201,6 +235,7 @@ int ax_load(FILE *file, AxSpan *out)
     int count = legacy ? 0 : v2 || v3 ? 1 : AX_POINTS;
     for (int i = 0; i < count; ++i)
         if (!read_point(file, span.points+i, v2)) return 0;
+    if (current && !read_reference(file, &span.reference)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
         fgetc(file) != EOF || ferror(file) || ax_validate(&span) != AX_OK)
         return 0;

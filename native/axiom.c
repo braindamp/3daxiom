@@ -12,6 +12,9 @@ const char *ax_error(int status) {
     case AX_OCCUPIED:  return "this evaluator supports two points and one whole section";
     case AX_NUMERIC:   return "numeric range or conditioning limit; consider local support";
     case AX_OVERLAP:   return "point on retained section unsupported; revise the section explicitly";
+    case AX_NO_CAMERA: return "a calibrated image is required";
+    case AX_NO_GUIDE:  return "a marked image segment is required";
+    case AX_BEHIND:    return "non-positive projected depth";
     case AX_REDUNDANT: return "the same point decision was supplied twice";
     case AX_CONFLICT:  return "two different positions requested for the same point";
     case AX_AMBIGUOUS: return "select the retained property to change";
@@ -165,6 +168,10 @@ static int validate_point(const AxPointDecision *p) {
 int ax_validate(const AxSpan *s) {
     if (!s || !s->id || !s->revision || s->lock_sides > 1 || s->mode > AX_MOVE)
         return AX_INVALID;
+    if (s->reference.image || s->reference.guide) {
+        int status = ax_check_reference(&s->reference);
+        if (status != AX_OK) return status;
+    }
     if (!valid_curve(s->a) || !valid_curve(s->b)) return AX_NUMERIC;
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = s->points+i;
@@ -369,6 +376,16 @@ static int propose(const AxSpan *s, AxSpan candidate, AxProposal *out) {
     int status = ax_validate(&candidate);
     if (status == AX_OK) *out = (AxProposal){*s, candidate};
     return status;
+}
+
+int ax_reference(const AxSpan *s, AxReference reference, AxProposal *out) {
+    int status = ax_validate(s);
+    if (status != AX_OK) return status;
+    status = ax_check_reference(&reference);
+    if (status != AX_OK) return status;
+    AxSpan next = *s;
+    next.reference = reference;
+    return propose(s, next, out);
 }
 
 int ax_target(const AxSpan *s, AxSection ref, uint32_t mode, AxCurve target,
@@ -577,8 +594,20 @@ int ax_affected(const AxProposal *proposal, AxExtent *out) {
     return out->right > out->left;
 }
 
+static int same_reference(const AxReference *a, const AxReference *b) {
+    if (a->image != b->image || a->guide != b->guide) return 0;
+    if (!a->image) return 1;
+    if (a->width != b->width || a->height != b->height) return 0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 4; ++j)
+            if (a->q[i][j] != b->q[i][j]) return 0;
+    return !a->guide || (a->x0 == b->x0 && a->y0 == b->y0 &&
+                         a->x1 == b->x1 && a->y1 == b->y1);
+}
+
 static int same_source(const AxSpan *a, const AxSpan *b) {
     if (a->id != b->id || a->revision != b->revision ||
+        !same_reference(&a->reference, &b->reference) ||
         a->mode != b->mode || a->lock_sides != b->lock_sides ||
         !same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) return 0;
     for (int i = 0; i < AX_POINTS; ++i) {

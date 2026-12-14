@@ -20,11 +20,13 @@ void ax_free_view(AxView *view);
 int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v);
 
 /* Writers return 1 on success. Caller owns, flushes and closes the stream.
-   Open the PNG in binary mode. OBJ uses the C numeric locale, millimetres,
-   triangle winding along du cross dv and one material UV per vertex.
-   steps (2..512) is the nominal number of subdivisions per axis. Both axes
-   include the limits and station of each active response. */
+   Open PNG in binary mode. The comparison SVG uses one fixed camera,
+   optionally with a source PNG. The wireframe establishes no visibility. */
 int ax_write_png(const AxView *view, FILE *file);
+int ax_compare(FILE *file, const AxSpan *accepted, const AxSpan *proposed,
+               FILE *background);
+/* OBJ uses the C numeric locale, millimetres, triangle winding along du
+   cross dv and one UV per vertex. Both axes include response knots. */
 int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file);
 
 #endif

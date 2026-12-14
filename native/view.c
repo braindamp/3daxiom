@@ -1,6 +1,8 @@
 #include "view.h"
 #include "vector.h"
 #include <stdlib.h>
+#include <inttypes.h>
+#include <string.h>
 #include <zlib.h>
 
 enum { MAX_STEPS = 512, MAX_CUTS = 2 + 3*(AX_POINTS+1),
@@ -438,4 +440,88 @@ int ax_write_png(const AxView *view, FILE *file) {
              chunk(file,"IEND",NULL,0) && !ferror(file);
     free(compressed);
     return ok;
+}
+
+/* Embed an optional source PNG without interpreting or resampling its pixels.
+   Check its dimensions. The caller owns the image ID to file association. */
+static int backdrop(FILE *out, FILE *image, const AxReference *r) {
+    unsigned char head[24] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82};
+    unsigned char actual[24];
+    be32(head+16, r->width);
+    be32(head+20, r->height);
+    if (fread(actual, 1, sizeof actual, image) != sizeof actual ||
+        memcmp(head, actual, sizeof head)) return 0;
+    static const char digits[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    fputs("<image width=\"100%\" height=\"100%\" href=\"data:image/png;base64,", out);
+    unsigned char buf[3];
+    for (size_t i = 0;; ++i) {
+        size_t n;
+        if (i < 8) {
+            memcpy(buf, actual+3*i, 3);
+            n = 3;
+        } else {
+            buf[1] = buf[2] = 0;
+            n = fread(buf, 1, 3, image);
+            if (!n) break;
+        }
+        fputc(digits[buf[0]>>2], out);
+        fputc(digits[((buf[0]&3)<<4)|(buf[1]>>4)], out);
+        fputc(n < 2 ? '=' : digits[((buf[1]&15)<<2)|(buf[2]>>6)], out);
+        fputc(n < 3 ? '=' : digits[buf[2]&63], out);
+    }
+    fputs("\"/>\n", out);
+    return !ferror(image) && !ferror(out);
+}
+
+/* Wireframe only. Never infer visibility from the order of SVG elements. */
+static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *ink) {
+    double u[MAX_ROWS], v[MAX_ROWS];
+    unsigned rows, cols;
+    material_grid(s, 16, 5, u, v, &rows, &cols);
+    fprintf(file, "<g fill=\"none\" stroke=\"%s\"><path opacity=\".6\" d=\"", ink);
+    AxPixel previous[MAX_ROWS];
+    for (unsigned i = 0; i < rows; ++i) {
+        AxProfile profile;
+        AxSection ref = {s->id, s->revision, u[i]};
+        if (ax_profile(s, ref, &profile) != AX_OK) return 0;
+        AxPixel left = {0};
+        for (unsigned j = 0; j < cols; ++j) {
+            AxPoint p;
+            AxPixel pixel;
+            if (ax_evaluate(&profile, v[j], &p) != AX_OK ||
+                ax_project(r, p, &pixel) != AX_OK) return 0;
+            if (j) fprintf(file, "M%.12g %.12gL%.12g %.12g", left.x, left.y, pixel.x, pixel.y);
+            if (i) fprintf(file, "M%.12g %.12gL%.12g %.12g",
+                           previous[j].x, previous[j].y, pixel.x, pixel.y);
+            previous[j] = left = pixel;
+        }
+    }
+    fputs("\"/>\n", file);
+    for (unsigned i = 0; i < AX_POINTS && s->points[i].mode; ++i) {
+        AxPoint p;
+        AxPixel pixel;
+        if (ax_point(s, s->points[i].u.station, s->points[i].v, &p) != AX_OK ||
+            ax_project(r, p, &pixel) != AX_OK) return 0;
+        fprintf(file, "<circle cx=\"%.17g\" cy=\"%.17g\" r=\"5\" stroke-width=\"3\"/>\n",
+                pixel.x, pixel.y);
+    }
+    fputs("</g>\n", file);
+    return !ferror(file);
+}
+
+int ax_compare(FILE *file, const AxSpan *s, const AxSpan *next, FILE *image) {
+    if (!file || ax_validate(s) != AX_OK || (next && ax_validate(next) != AX_OK)) return 0;
+    const AxReference *r = next ? &next->reference : &s->reference;
+    if (!r->image) return 0;
+    fprintf(file, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%" PRIu32
+            "\" height=\"%" PRIu32 "\" viewBox=\"0 0 %" PRIu32 " %" PRIu32 "\">\n"
+            "<title>Image %" PRIu64 " | blue accepted, orange proposed | visibility unknown</title>\n",
+            r->width, r->height, r->width, r->height, r->image);
+    if (image && !backdrop(file, image, r)) return 0;
+    if (!layer(file, s, r, "#087ad9") || (next && !layer(file, next, r, "#ed6200"))) return 0;
+    if (r->guide)
+        fprintf(file, "<path stroke=\"#ce0774\" stroke-width=\"2\" d=\"M%.17g %.17gL%.17g %.17g\"/>\n",
+                r->x0, r->y0, r->x1, r->y1);
+    return fputs("</svg>\n", file) >= 0 && !ferror(file);
 }

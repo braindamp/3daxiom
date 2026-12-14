@@ -6,7 +6,7 @@ LDLIBS += -lm -lz
 
 CLI := build/3daxiom
 LIB := build/lib3daxiom.a
-LIB_OBJECTS := build/axiom.o build/document.o
+LIB_OBJECTS := build/axiom.o build/projection.o build/document.o
 OBJECTS := build/main.o build/view.o $(LIB_OBJECTS)
 DEPS := $(OBJECTS:.o=.d)
 

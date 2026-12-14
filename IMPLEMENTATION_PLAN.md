@@ -182,7 +182,7 @@ The first world remains the car, road, landscape and physical track described in
 
 **Baseline at [acf2ee0b](https://github.com/braindamp/3daxiom/commit/acf2ee0b87cf33f5d7f1df36a736b4f78173c185).** One span, one retained section, proposal and acceptance, native persistence, CPU inspection and approximate picking exist in source. The earlier native build succeeded. The Rust binding and runtime behaviour remain unverified. The 14 December update records design decisions only.
 
-**M1.1, M1.2 and the first M1.3 case implemented.** The [native evaluator](SPEC.md#simultaneous-decisions) combines two points and one section at a different station. The general coupled solver remains proposed. Continue with step 4 for the first integrated objective. Complete one meaningful increment at a time in this order.
+**M1.1, M1.2 and the first M1.3 case implemented.** The [native evaluator](SPEC.md#simultaneous-decisions) combines two points and one section at a different station. The general coupled solver remains proposed. The fixed comparison in step 4 is implemented. Continue with step 5. Complete one meaningful increment at a time in this order.
 
 1. Retain an independent point decision through proposal, acceptance, boundary changes and reload. Preserve existing whole-section semantics.
 2. Localise the response in both material directions.

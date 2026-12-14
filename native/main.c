@@ -34,6 +34,8 @@ static const char help[] =
     " | complete HANDLE [LEFT RIGHT] cubic|local V0 V1 | sample HANDLE V"
     " | boundaries A B | release [HANDLE] | preview FILE.png | accept | discard | info"
     " | view FILE.png [SIZE AZ EL] | pick X Y | obj FILE [STEPS]"
+    " | camera IMAGE W H Qx12 | guide ID X0 Y0 X1 Y1 | project HANDLE"
+    " | compare FILE.svg [SOURCE.png]"
     " | save FILE | load FILE | help | quit";
 
 /* Stable first token for clients, followed by the core's explanation. */
@@ -43,10 +45,11 @@ static const char *core_error(int status)
         [AX_INVALID] = "invalid", [AX_STALE] = "stale", [AX_PROTECTED] = "protected",
         [AX_OCCUPIED] = "occupied", [AX_NUMERIC] = "numeric", [AX_EXHAUSTED] = "exhausted",
         [AX_NONCUBIC] = "noncubic", [AX_OVERLAP] = "overlap",
-        [AX_AMBIGUOUS] = "ambiguous", [AX_REDUNDANT] = "redundant", [AX_CONFLICT] = "conflict"
+        [AX_AMBIGUOUS] = "ambiguous", [AX_REDUNDANT] = "redundant", [AX_CONFLICT] = "conflict",
+        [AX_NO_CAMERA] = "no_camera", [AX_BEHIND] = "behind", [AX_NO_GUIDE] = "no_guide"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_CONFLICT) return "geometry_error";
+    if (status <= AX_OK || status > AX_NO_GUIDE) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -210,6 +213,13 @@ static void describe_point(const AxSpan *s, unsigned i)
 
 static void describe(const AxSpan *s)
 {
+    const AxReference *ref = &s->reference;
+    if (ref->image) {
+        printf(" image %" PRIu64 " size %" PRIu32 " %" PRIu32, ref->image, ref->width, ref->height);
+        if (ref->guide)
+            printf(" guide %" PRIu64 " %.17g %.17g %.17g %.17g",
+                   ref->guide, ref->x0, ref->y0, ref->x1, ref->y1);
+    }
     if (!s->mode && !s->points[0].mode) printf(" mode none");
     if (s->mode) {
         AxRegion r = ax_section_support(s);
@@ -404,11 +414,70 @@ static const char *target(Session *s, int n, char **a)
     return rc == AX_OK ? NULL : core_error(rc);
 }
 
+static const char *calibrate(Session *s, int n, char **a)
+{
+    AxReference r = s->span.reference;
+    if (!strcmp(a[0], "camera")) {
+        uint64_t image, w, h;
+        if (n != 16 || !integer(a[1], &image) || !image ||
+            !integer(a[2], &w) || !w || w > UINT32_MAX ||
+            !integer(a[3], &h) || !h || h > UINT32_MAX) return "invalid_camera";
+        if (r.image != image) r = (AxReference){0};
+        else if (r.width != w || r.height != h) return "image_size_changed";
+        r.image = image;
+        r.width = (uint32_t)w;
+        r.height = (uint32_t)h;
+        for (int i = 0; i < 12; ++i)
+            if (!number(a[i+4], &r.q[i/4][i%4])) return "invalid_camera";
+    } else {
+        if (n != 6 || !integer(a[1], &r.guide) || !r.guide ||
+            !number(a[2], &r.x0) || !number(a[3], &r.y0) ||
+            !number(a[4], &r.x1) || !number(a[5], &r.y1)) return "invalid_guide";
+    }
+    int rc = ax_reference(&s->span, r, &s->proposal);
+    return rc == AX_OK ? NULL : core_error(rc);
+}
+
+static const char *project(const Session *s, int n, char **a)
+{
+    if (n != 2) return "syntax";
+    const Observation *h = lookup(s, a[1]);
+    if (!h) return "unknown_handle";
+    if (!h->has_v) return "point_handle_required";
+    if (h->section.revision != s->span.revision) return core_error(AX_STALE);
+    const AxSpan *next = s->pending ? &s->proposal.after : &s->span;
+    const AxReference *r = &next->reference;
+    AxPixel pixels[2];
+    for (int i = 0; i <= s->pending; ++i) {
+        AxPoint p;
+        int rc = ax_point(i ? next : &s->span, h->section.u, h->v, &p);
+        if (rc == AX_OK) rc = ax_project(r, p, pixels+i);
+        if (rc != AX_OK) return core_error(rc);
+    }
+    printf("ok project %s image %" PRIu64, a[1], r->image);
+    for (int i = 0; i <= s->pending; ++i) {
+        AxPixel p = pixels[i];
+        printf(" %s %.17g %.17g depth %.17g", i ? "proposed" : "accepted", p.x, p.y, p.depth);
+        if (r->guide) {
+            double dx = r->x1-r->x0, dy = r->y1-r->y0;
+            double length = hypot(dx, dy);
+            double t = (p.x-r->x0)*(dx/length) + (p.y-r->y0)*(dy/length);
+            t = fmax(0, fmin(1, t/length));
+            printf(" gap_px %.12g", hypot(p.x-r->x0-t*dx, p.y-r->y0-t*dy));
+        }
+    }
+    puts(" visibility unknown");
+    return NULL;
+}
+
 static const char *propose(Session *s, int n, char **a)
 {
     if (s->pending) return "pending";
     int boundaries = !strcmp(a[0], "boundaries");
-    if (!strcmp(a[0], "release")) {
+    if (!strcmp(a[0], "camera") || !strcmp(a[0], "guide")) {
+        const char *error = calibrate(s, n, a);
+        if (error) return error;
+    } else if (!strcmp(a[0], "release")) {
         int rc;
         if (n == 1) rc = ax_release(&s->span, &s->proposal);
         else if (n == 2) {
@@ -461,7 +530,7 @@ static const char *decide(Session *s, int n, char **a)
 static const char *output(Session *s, int n, char **a)
 {
     int view = !strcmp(a[0], "view"), preview = !strcmp(a[0], "preview");
-    int obj = !strcmp(a[0], "obj");
+    int obj = !strcmp(a[0], "obj"), compare = !strcmp(a[0], "compare");
     Camera cam = s->camera;
     unsigned steps = 64;
     if (view && n == 5) {
@@ -469,14 +538,19 @@ static const char *output(Session *s, int n, char **a)
             !number(a[3], &cam.az) || !number(a[4], &cam.el)) return "invalid_camera";
     } else if (obj && n == 3) {
         if (!bounded(a[2], 2, 512, &steps)) return "invalid_steps";
-    } else if (n != 2) return "syntax";
+    } else if (n != 2 && !(compare && n == 3)) return "syntax";
     if (preview && !s->pending) return "no_proposal";
 
     FILE *f = fopen(a[1], "wbx");
     if (!f) return errno == EEXIST ? "file_exists" : "create_failed";
     AxView *image = NULL;
     int ok;
-    if (view || preview) {
+    if (compare) {
+        FILE *source = n == 3 ? fopen(a[2], "rb") : NULL;
+        ok = (n != 3 || source) && ax_compare(f, &s->span,
+             s->pending ? &s->proposal.after : NULL, source);
+        if (source && fclose(source) != 0) ok = 0;
+    } else if (view || preview) {
         const AxSpan *span = preview ? &s->proposal.after : &s->span;
         image = ax_render(span, cam.size, cam.az, cam.el);
         ok = image && ax_write_png(image, f);
@@ -485,6 +559,7 @@ static const char *output(Session *s, int n, char **a)
     }
     if (fclose(f) != 0 || !ok) {
         remove(a[1]);
+        if (compare) return "comparison_failed check camera, positive depth and PNG dimensions";
         if ((view || preview) && !image) return "render_failed";
         if (image) ax_free_view(image);
         return "write_failed";
@@ -495,6 +570,12 @@ static const char *output(Session *s, int n, char **a)
         s->view = image;
         s->camera = cam;
     } else if (preview) ax_free_view(image);
+    if (compare) {
+        printf("ok compare accepted %" PRIu64, s->span.revision);
+        if (s->pending) printf(" proposed %" PRIu64, s->proposal.after.revision);
+        puts(" visibility unknown");
+        return NULL;
+    }
     printf("ok %s revision %" PRIu64 "\n", a[0],
            preview ? s->proposal.after.revision : s->span.revision);
     return NULL;
@@ -515,11 +596,12 @@ static const char *command(Session *s, int n, char **a)
     if (!strcmp(cmd, "section") || !strcmp(cmd, "point") || !strcmp(cmd, "pick") ||
         !strcmp(cmd, "sample") || !strcmp(cmd, "active"))
         return observe(s, n, a);
-    if (!strcmp(cmd, "keep") || !strcmp(cmd, "move") ||
+    if (!strcmp(cmd, "project")) return project(s, n, a);
+    if (!strcmp(cmd, "camera") || !strcmp(cmd, "guide") || !strcmp(cmd, "keep") || !strcmp(cmd, "move") ||
         !strcmp(cmd, "keep-point") || !strcmp(cmd, "move-point") ||
         !strcmp(cmd, "complete") || !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
     if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard")) return decide(s, n, a);
-    if (!strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
+    if (!strcmp(cmd, "compare") || !strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
         !strcmp(cmd, "view") || !strcmp(cmd, "preview")) return output(s, n, a);
     if (!strcmp(cmd, "info")) {
         if (n != 1) return "syntax";

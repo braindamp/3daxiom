@@ -38,8 +38,20 @@ typedef struct {
 enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
     AX_EXHAUSTED, AX_NONCUBIC, AX_OVERLAP, AX_AMBIGUOUS,
-    AX_REDUNDANT, AX_CONFLICT
+    AX_REDUNDANT, AX_CONFLICT, AX_NO_CAMERA, AX_BEHIND, AX_NO_GUIDE
 };
+
+/* Undistorted pinhole projection. Row-major Q maps world mm to image
+   (x depth, y depth, depth). Positive depth faces the camera. */
+typedef struct {
+    uint64_t image, guide;
+    uint32_t width, height;
+    double q[3][4];
+    double x0, y0, x1, y1;
+} AxReference;
+typedef struct { double x, y, depth; } AxPixel;
+int ax_check_reference(const AxReference *ref);
+int ax_project(const AxReference *ref, AxPoint point, AxPixel *out);
 
 typedef struct {
     uint64_t id, revision;
@@ -49,6 +61,7 @@ typedef struct {
     uint32_t mode; /* whole section only */
     uint32_t lock_sides; /* additionally preserve the spans at v=0 and v=1 */
     AxPointDecision points[AX_POINTS]; /* sorted by (u,v), empty entries last */
+    AxReference reference; /* image == 0 means no calibration */
 } AxSpan;
 
 /* Value-only API. Inputs must be non-null. Keep proposals separate from the
@@ -58,6 +71,7 @@ typedef struct { AxSpan before, after; } AxProposal;
 const char *ax_error(int status);
 AxCurve ax_line(AxPoint start, AxPoint end);
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out);
+int ax_reference(const AxSpan *span, AxReference reference, AxProposal *out);
 int ax_validate(const AxSpan *span);
 int ax_observe(const AxSpan *span, double u, AxSection *out);
 /* A derived section snapshot. Add weight(local,v)*delta to cubic when

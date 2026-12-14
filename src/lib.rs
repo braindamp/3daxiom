@@ -291,6 +291,37 @@ impl Profile {
     }
 }
 
+/// Fixed undistorted source image. A zero guide ID means no segment.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reference {
+    pub image: u64,
+    pub guide: u64,
+    pub width: u32,
+    pub height: u32,
+    pub q: [[f64; 4]; 3],
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pixel {
+    pub x: f64,
+    pub y: f64,
+    pub depth: f64,
+}
+
+impl Reference {
+    /// Project a world point. Visibility remains unknown.
+    pub fn project(&self, point: Point) -> Result<Pixel, Error> {
+        // SAFETY: Success writes one pixel.
+        unsafe { output(|out| ffi::ax_project(self, point, out)) }
+    }
+}
+
 /// Read-only access shared by accepted geometry and proposal previews.
 /// Only a [`Session`] can issue handles for editing.
 #[repr(C)]
@@ -305,6 +336,7 @@ pub struct Span {
     mode: u32,
     lock_sides: u32,
     points: [PointDecision; 2],
+    reference: Reference,
 }
 
 impl Span {
@@ -317,6 +349,10 @@ impl Span {
     /// can have the same number.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn reference(&self) -> Option<Reference> {
+        (self.reference.image != 0).then_some(self.reference)
     }
 
     pub fn boundaries(&self) -> (Curve, Curve) {
@@ -548,6 +584,12 @@ impl Session {
         }
     }
 
+    /// Propose the fixed view and optional guide together.
+    pub fn reference(&self, reference: Reference) -> Result<Proposal, Error> {
+        // SAFETY: Success writes a complete independent proposal.
+        unsafe { output(|out| ffi::ax_reference(&self.current, reference, out)) }
+    }
+
     /// Preview new boundaries under the current keep or move decision.
     pub fn replace_boundaries(&self, a: Curve, b: Curve) -> Result<Proposal, Error> {
         // SAFETY: Success writes one proposal separate from the live span.
@@ -594,6 +636,9 @@ pub enum Error {
     Ambiguous,
     Redundant,
     Conflict,
+    NoCamera,
+    Behind,
+    NoGuide,
     Unknown(c_int),
 }
 
@@ -611,6 +656,9 @@ impl fmt::Display for Error {
             Self::Ambiguous => "select the retained property to change",
             Self::Redundant => "the same point decision was supplied twice",
             Self::Conflict => "two different positions requested for the same point",
+            Self::NoCamera => "a calibrated image is required",
+            Self::Behind => "non-positive projected depth",
+            Self::NoGuide => "a marked image segment is required",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -632,6 +680,9 @@ fn check(status: c_int) -> Result<(), Error> {
         9 => Error::Ambiguous,
         10 => Error::Redundant,
         11 => Error::Conflict,
+        12 => Error::NoCamera,
+        13 => Error::Behind,
+        14 => Error::NoGuide,
         code => Error::Unknown(code),
     })
 }
@@ -649,9 +700,14 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 
 // Mirrors include/axiom.h. C output fields use integer tags, never Rust enums.
 mod ffi {
-    use super::{c_int, Curve, Point, Profile, Proposal, RawOrigin, RawPlacement, Response, Section, Span};
+    use super::{
+        c_int, Curve, Pixel, Point, Profile, Proposal, RawOrigin, RawPlacement, Reference,
+        Response, Section, Span,
+    };
 
     extern "C" {
+        pub fn ax_reference(span: *const Span, reference: Reference, out: *mut Proposal) -> c_int;
+        pub fn ax_project(reference: *const Reference, point: Point, out: *mut Pixel) -> c_int;
         pub fn ax_line(start: Point, end: Point) -> Curve;
         pub fn ax_create(id: u64, a: Curve, b: Curve, locked: c_int, out: *mut Span) -> c_int;
         pub fn ax_observe(span: *const Span, u: f64, out: *mut Section) -> c_int;
