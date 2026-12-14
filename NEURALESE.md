@@ -102,7 +102,7 @@ The first surface implementation will expose a section attached to the surface i
 
 ### What acceptance commits
 
-The reference determines the scope of the decision. Its lifetime determines what happens after the next change. Keep those choices independent. Today the [native point operation](SPEC.md#direct-point-control) constructs and retains an entire section. The following narrower choices are proposed.
+The reference determines the scope of the decision. Its lifetime determines what happens after the next change. Keep those choices independent. The [native contract](SPEC.md#direct-point-control) now distinguishes point and whole-section decisions. The guide interactions below are proposed.
 
 | What the intelligence adopts | What must survive a later change |
 |---|---|

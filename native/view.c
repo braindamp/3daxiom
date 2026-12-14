@@ -12,10 +12,11 @@ static unsigned stations(const AxSpan *span, unsigned steps, unsigned minimum,
                          double *u) {
     double cuts[5] = {0, 1};
     unsigned segments = 1;
-    if (span->mode != AX_NONE) {
-        cuts[1] = span->region.left;
-        cuts[2] = span->region.station;
-        cuts[3] = span->region.right;
+    if (span->mode != AX_NONE || span->point.mode != AX_NONE) {
+        AxRegion r = span->point.mode ? span->point.u : span->region;
+        cuts[1] = r.left;
+        cuts[2] = r.station;
+        cuts[3] = r.right;
         cuts[4] = 1;
         segments = 4;
     }
@@ -77,7 +78,7 @@ typedef struct {
 struct AxView {
     Camera camera;
     unsigned size, rows, cols;
-    double station, stroke;
+    double station, point_v, stroke;
     Vertex *grid;
     int *visible;
     unsigned char *scanlines;
@@ -236,12 +237,15 @@ static double grid_ink(double u, double scale) {
 }
 
 static AxPoint paint(const Triangle *t, double b, double c, double su, double sv,
-                     double station) {
+                     double station, double point_v) {
     double u = lerp(t->a->u, t->b->u, b);
     double v = lerp(t->a->v, t->c->v, c);
     AxPoint ink = {14, 38, 53};
     double d = fabs(u-station);
-    if (d < 0.025 && d*su < 2.2)
+    if (point_v >= 0) {
+        double radius = hypot(d*su, (v-point_v)*sv);
+        if (radius < 5) return radius < 4 ? (AxPoint){255, 171, 49} : ink;
+    } else if (d < 0.025 && d*su < 2.2)
         return d*su < 1.4 ? (AxPoint){255, 171, 49} : ink;
     AxPoint color = ax_add(ax_mul(t->a->rgb, 1-b-c),
                            ax_add(ax_mul(t->b->rgb,b), ax_mul(t->c->rgb,c)));
@@ -289,7 +293,7 @@ static void raster(AxView *view, Sample *band, unsigned first, unsigned end, int
                 if (z <= pixel[s].depth) continue;
                 pixel[s].depth = z;
                 if (s == 0) view->visible[y*view->size+x] = face;
-                AxPoint rgb = paint(&t, wb,wc, su,sv, view->station);
+                AxPoint rgb = paint(&t, wb,wc, su,sv, view->station, view->point_v);
                 pixel[s].rgb[0] = channel(rgb.x);
                 pixel[s].rgb[1] = channel(rgb.y);
                 pixel[s].rgb[2] = channel(rgb.z);
@@ -346,6 +350,11 @@ AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {
     view->size = size;
     view->stroke = fmax(0.85, size/800.0);
     view->station = span->mode == AX_NONE ? -1 : span->region.station;
+    view->point_v = -1;
+    if (span->point.mode) {
+        view->station = span->point.u.station;
+        view->point_v = span->point.v;
+    }
     view->visible = calloc(size*size, sizeof(*view->visible));
     view->scanlines = malloc((1+3*size)*size);
     if (!view->visible || !view->scanlines || !project(view,span,az,el) || !draw(view)) {

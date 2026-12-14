@@ -8,7 +8,7 @@ A span owns a nonzero 64-bit identity and a positive revision. Its two oriented 
 
 The coordinate u goes from A to B. The coordinate v runs along both curves. Both range from zero to one. A section is the **material curve at fixed u**. A point adds v. Neither coordinate denotes physical distance, a stationary cutting plane or a screen position. A reference records identity, revision and u. Only a reference to the current accepted state can initiate an edit.
 
-## The retained decision
+## Whole-section decisions
 
 At station a the base section is the pointwise interpolation F(a) between A and B. One interior section can be controlled. Its influence is zero outside a named interval [l,r] with 0 ≤ l < a < r ≤ 1. The [weight function](GEOMETRY.md#specify-the-freedom-once) is evaluated continuously, independently of display samples.
 
@@ -22,13 +22,19 @@ An edit at the same station replaces its decision. A different station requires 
 
 ## Direct point control
 
-A desired position at a material point can define a section without exposing its Bézier controls. Let C be the currently observed section and let the desired displacement at an interior v be Δ. Translate its two inner controls by the same vector
+**Point scope.** `ax_place` and Rust `Target::Point` retain the material coordinates (a,t) and one world position (Keep) or offset from F(a,t) (Move). Both take an absolute target. Only that point is committed. A boundary change recomputes the provisional section from the current base and that decision. The response may use all three world axes inside the u interval. Both v endpoints stay on the base, even with free sides. The engine can revise this point or release it. Switching scope or location requires explicit release while only one decision is supported.
+
+`keep-point HANDLE` holds an observation at its current position. `move-point HANDLE` retains its current offset. Either accepts an absolute X Y Z, optional LEFT RIGHT in u and an optional `from KIND ID`. A supplied position defaults to design with source 0. An omitted position defaults to a snapshot of the observed revision. Other origins are evidence, inference and assumption. The source is a design-local unsigned 64-bit reference. The record carries no external data or live link. A pick establishes approximate material coordinates once. `active` returns the exact retained reference at the current revision, including after reload. `info` and the proposal report scope, point value, origin and completion.
+
+**Equal-inner completion.** For a point decision use the base section as C. For the existing whole-section operation (`ax_through`, Rust `Target::Through`, CLI `keep` or `move` with coordinates) use the observed section as C.
+
+A desired position at a material point can define a section without exposing its Bézier controls. Let the desired displacement at an interior v be Δ. Translate its two inner controls by the same vector
 
     Δ / (3 v (1 − v))
 
 Their combined cubic basis weight at v is exactly the denominator. This reaches the requested position in real arithmetic, keeps both endpoints fixed and preserves the difference between the two inner controls. It chooses one particular response out of infinitely many. Near an endpoint the required movement of the surrounding curve can be large. The returned section and proposal remain inspectable before acceptance. Endpoint motion requires explicit editing of a boundary or an unlocked whole section.
 
-Keep and move then apply to the **whole resulting section**. A point does not introduce a second independent constraint.
+For `ax_through` Keep and Move apply to the **whole resulting section**. For `ax_place` the two inner control changes are derived afresh. The curve displacement peaks at 1/(4t(1−t)) times the point displacement from the base. Point queries at the decision use the defining value directly. Evaluating a derived cubic independently may differ by rounding.
 
 ## Ownership and failure
 
@@ -38,4 +44,4 @@ Report invalid input, stale reference, protected property, occupied station, num
 
 ## What crosses a session boundary
 
-Retain the two oriented cubics, side lock, identity, revision, influence limits and the target or displacement with its mode. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.
+Version 2 retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.

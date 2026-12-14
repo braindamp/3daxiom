@@ -15,6 +15,20 @@ typedef struct { double left, station, right; } AxRegion;
 typedef struct { uint64_t id, revision; double u; } AxSection;
 
 enum { AX_NONE, AX_KEEP, AX_MOVE };
+enum { AX_DESIGN, AX_SNAPSHOT, AX_EVIDENCE, AX_INFERENCE, AX_ASSUMPTION };
+typedef struct {
+    uint64_t source; /* design-local reference, 0 if unspecified */
+    uint32_t kind;
+} AxOrigin;
+
+enum { AX_EQUAL_INNER = 1 };
+typedef struct {
+    AxRegion u;
+    double v;
+    AxPoint value; /* world position or offset from F(u.station,v), mm */
+    AxOrigin origin;
+    uint32_t mode, completion;
+} AxPointDecision;
 enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
     AX_EXHAUSTED
@@ -25,8 +39,9 @@ typedef struct {
     AxCurve a, b;
     AxRegion region;
     AxCurve value; /* KEEP stores the target, MOVE the displacement from base. */
-    uint32_t mode;
+    uint32_t mode; /* whole section only */
     uint32_t lock_sides; /* additionally preserve the spans at v=0 and v=1 */
+    AxPointDecision point; /* independent of the provisional section */
 } AxSpan;
 
 /* Value-only API. Inputs must be non-null. Keep proposals separate from the
@@ -42,7 +57,12 @@ int ax_read(const AxSpan *span, AxSection section, AxCurve *out);
 int ax_point(const AxSpan *span, double u, double v, AxPoint *out);
 int ax_target(const AxSpan *span, AxSection section, uint32_t mode,
               AxCurve target, double left, double right, AxProposal *out);
-/* Place a material point by changing its section, preserving both endpoints. */
+/* Only the material point is retained. The response may use all three
+   world axes within [left,right] and must vanish at both v endpoints. */
+int ax_place(const AxSpan *span, AxSection section, uint32_t mode, double v,
+             AxPoint target, double left, double right, AxOrigin origin,
+             AxProposal *out);
+/* Explicitly adopt the WHOLE section through this point. */
 int ax_through(const AxSpan *span, AxSection section, uint32_t mode,
                double v, AxPoint target, double left, double right, AxProposal *out);
 int ax_boundaries(const AxSpan *span, AxCurve a, AxCurve b, AxProposal *out);

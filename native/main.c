@@ -30,6 +30,7 @@ static const char help[] =
     "ok help mm | line NAME X Y Z X Y Z | cubic NAME (X Y Z)x4"
     " | span ID A B [locked|free] | section U | point U V | snapshot NAME HANDLE"
     " | keep|move HANDLE CURVE [LEFT RIGHT] | keep|move HANDLE X Y Z [LEFT RIGHT]"
+    " | active | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [from KIND ID]"
     " | boundaries A B | release | preview FILE.png | accept | discard | info"
     " | view FILE.png [SIZE AZ EL] | pick X Y | obj FILE [STEPS]"
     " | save FILE | load FILE | help | quit";
@@ -161,13 +162,52 @@ static void print_point(AxPoint p)
     printf(" %.17g %.17g %.17g", p.x, p.y, p.z);
 }
 
+static const char *const origins[] = {
+    "design", "snapshot", "evidence", "inference", "assumption"
+};
+
+static AxRegion support(const AxSpan *s)
+{
+    return s->point.mode ? s->point.u : s->region;
+}
+
+static void describe(const AxSpan *s)
+{
+    const AxPointDecision *p = &s->point;
+    const char *modes[] = {"none", "keep", "move"};
+    printf(" mode %s", modes[p->mode ? p->mode : s->mode]);
+    if (!p->mode && !s->mode) return;
+    AxRegion r = support(s);
+    printf(" scope %s station %.17g support %.17g %.17g",
+           p->mode ? "point" : "section", r.station, r.left, r.right);
+    if (!p->mode) return;
+    printf(" v %.17g %s", p->v, p->mode == AX_KEEP ? "target" : "offset");
+    print_point(p->value);
+    AxPoint result;
+    if (ax_point(s, r.station, p->v, &result) == AX_OK) {
+        printf(" xyz");
+        print_point(result);
+    }
+    printf(" from %s %" PRIu64 " completion equal-inner endpoints fixed",
+           origins[p->origin.kind], p->origin.source);
+    double amplification = 0.25 / (p->v*(1-p->v));
+    printf(" amplification %.8g", amplification);
+    if (amplification > 1) printf(" warning amplified");
+}
+
 static const char *observe(Session *s, int n, char **a)
 {
     int pick = !strcmp(a[0], "pick"), point = strcmp(a[0], "section") != 0;
-    if (n != (point ? 3 : 2)) return "syntax";
+    int active = !strcmp(a[0], "active");
+    if (n != (active ? 1 : point ? 3 : 2)) return "syntax";
     if (s->serial == UINT64_MAX) return "handle_limit";
     double u, v = 0;
-    if (pick) {
+    if (active) {
+        if (!s->span.mode && !s->span.point.mode) return "no_decision";
+        point = s->span.point.mode != AX_NONE;
+        u = support(&s->span).station;
+        if (point) v = s->span.point.v;
+    } else if (pick) {
         unsigned x, y;
         if (!s->view) return "view_required";
         if (!bounded(a[1], 0, s->camera.size - 1, &x) ||
@@ -192,6 +232,9 @@ static const char *observe(Session *s, int n, char **a)
         print_point(p);
         if (pick) {
             if (u == 0 || u == 1 || v == 0 || v == 1) printf(" control protected");
+            else if (s->span.point.mode)
+                printf(" control %s use active", u == s->span.point.u.station &&
+                       v == s->span.point.v ? "current" : "occupied");
             else if (s->span.mode == AX_NONE) printf(" control available");
             else printf(" control %s station %.17g",
                         u == s->span.region.station ? "current" : "occupied",
@@ -203,6 +246,42 @@ static const char *observe(Session *s, int n, char **a)
     }
     putchar('\n');
     return NULL;
+}
+
+static const char *place(Session *s, int n, char **a)
+{
+    if (n < 2) return "syntax";
+    const Observation *h = lookup(s, a[1]);
+    if (!h) return "unknown_handle";
+    if (!h->has_v) return "point_handle_required";
+    uint32_t mode = !strcmp(a[0], "keep-point") ? AX_KEEP : AX_MOVE;
+    AxOrigin origin = {0};
+    int supplied = n >= 5 && !strcmp(a[n-3], "from");
+    if (supplied) {
+        while (origin.kind <= AX_ASSUMPTION && strcmp(a[n-2], origins[origin.kind]))
+            ++origin.kind;
+        if (origin.kind > AX_ASSUMPTION || !integer(a[n-1], &origin.source))
+            return "invalid_origin";
+        n -= 3;
+    }
+    double l = 0, r = 1;
+    if (s->span.point.mode) {
+        l = s->span.point.u.left;
+        r = s->span.point.u.right;
+    }
+    if (n == 4 || n == 7) {
+        if (!number(a[n-2], &l) || !number(a[n-1], &r)) return "invalid_support";
+        n -= 2;
+    }
+    AxPoint p;
+    if (n == 2) {
+        int rc = ax_point(&s->span, h->section.u, h->v, &p);
+        if (rc != AX_OK) return core_error(rc);
+        if (!supplied) origin = (AxOrigin){h->section.revision, AX_SNAPSHOT};
+    } else if (n != 5) return "syntax";
+    else if (!xyz(a+2, &p)) return "invalid_coordinates";
+    int rc = ax_place(&s->span, h->section, mode, h->v, p, l, r, origin, &s->proposal);
+    return rc == AX_OK ? NULL : core_error(rc);
 }
 
 static const char *target(Session *s, int n, char **a)
@@ -252,23 +331,25 @@ static const char *propose(Session *s, int n, char **a)
         int rc = ax_boundaries(&s->span, *p, *q, &s->proposal);
         if (rc != AX_OK) return core_error(rc);
     } else {
-        const char *error = target(s, n, a);
+        int point = !strcmp(a[0], "keep-point") || !strcmp(a[0], "move-point");
+        const char *error = point ? place(s, n, a) : target(s, n, a);
         if (error) return error;
     }
     s->pending = 1;
     const AxSpan *next = &s->proposal.after;
     /* Shrinking or releasing a support also changes its former footprint. */
-    AxRegion affected = next->mode == AX_NONE ? s->span.region : next->region;
+    AxRegion old = support(&s->span);
+    AxRegion affected = next->mode || next->point.mode ? support(next) : old;
     if (boundaries) {
         affected.left = 0;
         affected.right = 1;
-    } else if (s->span.mode != AX_NONE) {
-        affected.left = fmin(affected.left, s->span.region.left);
-        affected.right = fmax(affected.right, s->span.region.right);
+    } else if (s->span.mode || s->span.point.mode) {
+        affected.left = fmin(affected.left, old.left);
+        affected.right = fmax(affected.right, old.right);
     }
     printf("ok pending %s revision %" PRIu64 " affected %.17g %.17g",
            a[0], next->revision, affected.left, affected.right);
-    if (next->mode != AX_NONE) printf(" station %.17g", next->region.station);
+    describe(next);
     putchar('\n');
     return NULL;
 }
@@ -342,9 +423,11 @@ static const char *command(Session *s, int n, char **a)
         return define(s, n, a);
     if (!strcmp(cmd, "span") || !strcmp(cmd, "load")) return start(s, n, a);
     if (!s->span.id) return "span_required";
-    if (!strcmp(cmd, "section") || !strcmp(cmd, "point") || !strcmp(cmd, "pick"))
+    if (!strcmp(cmd, "section") || !strcmp(cmd, "point") || !strcmp(cmd, "pick") ||
+        !strcmp(cmd, "active"))
         return observe(s, n, a);
     if (!strcmp(cmd, "keep") || !strcmp(cmd, "move") ||
+        !strcmp(cmd, "keep-point") || !strcmp(cmd, "move-point") ||
         !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
     if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard")) return decide(s, n, a);
     if (!strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
@@ -352,12 +435,9 @@ static const char *command(Session *s, int n, char **a)
     if (!strcmp(cmd, "info")) {
         if (n != 1) return "syntax";
         const AxSpan *b = &s->span;
-        const char *modes[] = {"none", "keep", "move"};
-        printf("ok info mm id %" PRIu64 " revision %" PRIu64 " sides %s mode %s",
-               b->id, b->revision, b->lock_sides ? "locked" : "free", modes[b->mode]);
-        if (b->mode != AX_NONE)
-            printf(" station %.17g support %.17g %.17g", b->region.station,
-                   b->region.left, b->region.right);
+        printf("ok info mm id %" PRIu64 " revision %" PRIu64 " sides %s",
+               b->id, b->revision, b->lock_sides ? "locked" : "free");
+        describe(b);
         printf(" pending %d\n", s->pending);
         return NULL;
     }

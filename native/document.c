@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char header[] = "3daxiom 1 mm";
+static const char header[] = "3daxiom 2 mm";
 static const char *const modes[] = {"none", "keep", "move"};
 
 static int write_curve(FILE *file, const char *label, const AxCurve *curve)
@@ -38,6 +38,15 @@ int ax_save(FILE *file, const AxSpan *span)
             !write_curve(file, "value", &span->value))
             return 0;
     }
+    const AxPointDecision *p = &span->point;
+    if (fprintf(file, "point %s\n", modes[p->mode]) < 0) return 0;
+    if (p->mode != AX_NONE &&
+        fprintf(file, "u %.17g %.17g %.17g\nv %.17g\n"
+                      "xyz %.17g %.17g %.17g\norigin %" PRIu32 "\nsource %" PRIu64
+                      "\ncompletion %" PRIu32 "\n",
+                p->u.left, p->u.station, p->u.right, p->v,
+                p->value.x, p->value.y, p->value.z, p->origin.kind, p->origin.source,
+                p->completion) < 0) return 0;
     return fputs("end\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
 }
 
@@ -84,7 +93,7 @@ static int read_number(FILE *file, const char *prefix, uint64_t *out)
     return 1;
 }
 
-static int read_triple(FILE *file, const char *prefix,
+static int read_values(FILE *file, const char *prefix,
                        double *x, double *y, double *z)
 {
     Line line;
@@ -93,10 +102,11 @@ static int read_triple(FILE *file, const char *prefix,
         return 0;
     double *values[] = {x, y, z};
     char *start = line + n;
-    for (int i = 0; i < 3; ++i) {
+    int count = y ? 3 : 1;
+    for (int i = 0; i < count; ++i) {
         /* Restrict strtod to decimal tokens with exactly one separator. */
         size_t length = strspn(start, "0123456789.eE+-");
-        if (!length || start[length] != (i == 2 ? '\0' : ' '))
+        if (!length || start[length] != (i == count - 1 ? '\0' : ' '))
             return 0;
         char *end;
         errno = 0;
@@ -117,9 +127,39 @@ static int read_curve(FILE *file, const char *label, AxCurve *curve)
         char prefix[16];
         snprintf(prefix, sizeof prefix, "%s%d ", label, i);
         AxPoint *p = &curve->p[i];
-        if (!read_triple(file, prefix, &p->x, &p->y, &p->z))
+        if (!read_values(file, prefix, &p->x, &p->y, &p->z))
             return 0;
     }
+    return 1;
+}
+
+static int read_mode(FILE *file, const char *prefix, uint32_t *mode)
+{
+    Line line;
+    size_t n = strlen(prefix);
+    if (!read_line(file, line) || strncmp(line, prefix, n)) return 0;
+    for (uint32_t m = AX_NONE; m <= AX_MOVE; ++m)
+        if (!strcmp(line+n, modes[m])) {
+            *mode = m;
+            return 1;
+        }
+    return 0;
+}
+
+static int read_point(FILE *file, AxPointDecision *p)
+{
+    uint64_t kind, completion;
+    if (!read_mode(file, "point ", &p->mode)) return 0;
+    if (p->mode == AX_NONE) return 1;
+    if (!read_values(file, "u ", &p->u.left, &p->u.station, &p->u.right) ||
+        !read_values(file, "v ", &p->v, NULL, NULL) ||
+        !read_values(file, "xyz ", &p->value.x, &p->value.y, &p->value.z) ||
+        !read_number(file, "origin ", &kind) || kind > UINT32_MAX ||
+        !read_number(file, "source ", &p->origin.source) ||
+        !read_number(file, "completion ", &completion) || completion > UINT32_MAX)
+        return 0;
+    p->origin.kind = (uint32_t)kind;
+    p->completion = (uint32_t)completion;
     return 1;
 }
 
@@ -128,25 +168,25 @@ int ax_load(FILE *file, AxSpan *out)
     AxSpan span = {0};
     Line line;
     uint64_t lock;
-    if (!file || !out || !read_line(file, line) || strcmp(line, header) ||
+    if (!file || !out || !read_line(file, line)) return 0;
+    int legacy = !strcmp(line, "3daxiom 1 mm");
+    if ((!legacy && strcmp(line, header)) ||
         !read_number(file, "id ", &span.id) ||
         !read_number(file, "revision ", &span.revision) ||
         !read_curve(file, "a", &span.a) ||
         !read_curve(file, "b", &span.b) ||
         !read_number(file, "lock_sides ", &lock) || lock > 1 ||
-        !read_line(file, line) || strncmp(line, "mode ", 5))
+        !read_mode(file, "mode ", &span.mode))
         return 0;
     span.lock_sides = (uint32_t)lock;
-    while (span.mode <= AX_MOVE && strcmp(line + 5, modes[span.mode]))
-        ++span.mode;
-    if (span.mode > AX_MOVE)
-        return 0;
     if (span.mode != AX_NONE) {
         AxRegion *r = &span.region;
-        if (!read_triple(file, "region ", &r->left, &r->station, &r->right) ||
+        if (!read_values(file, "region ", &r->left, &r->station, &r->right) ||
             !read_curve(file, "value", &span.value))
             return 0;
     }
+    /* A v1 curve cannot tell us whether it was authored through a point. */
+    if (!legacy && !read_point(file, &span.point)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
         fgetc(file) != EOF || ferror(file) || ax_validate(&span) != AX_OK)
         return 0;

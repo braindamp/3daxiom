@@ -2,7 +2,7 @@
 
 [Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
 
-**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a single active section. Independent point decisions, local responses in both directions, coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
+**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a single point or whole section. Local responses in both directions, coupled solves, calibrated guides and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
 
 ## Making and changing unfamiliar form
 
@@ -47,7 +47,7 @@ The interval describes **where the form may vary**. Parameter distance need not 
 
 ## One protected point and one controlled point
 
-The [current point edit](SPEC.md#direct-point-control) moves both interior Bézier controls equally. For a requested displacement Δ at v=t, the resulting change at v is
+The [equal-inner point response](SPEC.md#direct-point-control) moves both interior Bézier controls equally. For a requested displacement Δ at v=t, the resulting change at v is
 
     ΔC(v) = v(1−v) Δ / (t(1−t))
 

@@ -9,7 +9,7 @@ const char *ax_error(int status) {
     case AX_INVALID:   return "invalid definition, mode or material coordinate";
     case AX_STALE:     return "source has changed; observe the current revision";
     case AX_PROTECTED: return "the requested change would move a protected endpoint";
-    case AX_OCCUPIED:  return "another section is active; edit it or explicitly release it";
+    case AX_OCCUPIED:  return "another property is retained; revise it or explicitly release it";
     case AX_NUMERIC:   return "non-finite or out-of-range geometry";
     case AX_EXHAUSTED: return "revision counter exhausted";
     default:           return "unknown geometry error";
@@ -79,10 +79,35 @@ static int valid_region(AxRegion r) {
            r.station < r.right && r.right <= 1.0;
 }
 
+/* Equal inner control changes have combined basis weight 3v(1-v).
+   Divide components directly, even when the reciprocal would overflow. */
+static AxPoint inner_change(AxPoint delta, double v) {
+    double k = 3.0*v*(1.0-v);
+    return (AxPoint){delta.x/k, delta.y/k, delta.z/k};
+}
+
+static AxPoint residual(const AxSpan *s, const AxPointDecision *p) {
+    return p->mode == AX_KEEP
+        ? ax_sub(p->value, at(base(s, p->u.station), p->v)) : p->value;
+}
+
+static int validate_point(const AxSpan *s, const AxPointDecision *p) {
+    if (p->mode > AX_MOVE || !valid_region(p->u) || !(p->v > 0 && p->v < 1) ||
+        p->completion != AX_EQUAL_INNER || p->origin.kind > AX_ASSUMPTION)
+        return AX_INVALID;
+    if (!bounded(p->value) || !bounded(inner_change(residual(s, p), p->v)))
+        return AX_NUMERIC;
+    return AX_OK;
+}
+
 int ax_validate(const AxSpan *s) {
     if (!s || !s->id || !s->revision || s->lock_sides > 1 || s->mode > AX_MOVE)
         return AX_INVALID;
     if (!valid_curve(s->a) || !valid_curve(s->b)) return AX_NUMERIC;
+    if (s->point.mode != AX_NONE) {
+        if (s->mode != AX_NONE) return AX_OCCUPIED;
+        return validate_point(s, &s->point);
+    }
     if (s->mode == AX_NONE) return AX_OK;
     if (!valid_region(s->region)) return AX_INVALID;
     if (!valid_curve(s->value)) return AX_NUMERIC;
@@ -125,15 +150,31 @@ static double ease(double t) {
     return t > 0.5 ? 1.0-h : h;
 }
 
+static double weight(AxRegion r, double u) {
+    if (u <= r.left || u >= r.right) return 0;
+    if (u == r.station) return 1;
+    return ease(u < r.station ? (u-r.left)/(r.station-r.left)
+                              : (r.right-u)/(r.right-r.station));
+}
+
+static AxCurve through(AxCurve c, AxPoint change) {
+    c.p[1] = ax_add(c.p[1], change);
+    c.p[2] = ax_add(c.p[2], change);
+    return c;
+}
+
 static AxCurve section_at(const AxSpan *s, double u) {
     AxCurve c = base(s, u);
+    const AxPointDecision *p = &s->point;
+    if (p->mode != AX_NONE) {
+        double w = weight(p->u, u);
+        if (!w) return c;
+        return through(c, ax_mul(inner_change(residual(s, p), p->v), w));
+    }
     if (s->mode == AX_NONE) return c;
-    AxRegion r = s->region;
-    if (u <= r.left || u >= r.right) return c;
-    if (u == r.station && s->mode == AX_KEEP) return s->value;
-    double t = u < r.station ? (u-r.left)/(r.station-r.left)
-                             : (r.right-u)/(r.right-r.station);
-    double w = ease(t);
+    double w = weight(s->region, u);
+    if (!w) return c;
+    if (u == s->region.station && s->mode == AX_KEEP) return s->value;
     AxCurve d = displacement(s);
     for (int i = 0; i < 4; ++i)
         c.p[i] = ax_add(c.p[i], ax_mul(d.p[i], w));
@@ -150,7 +191,12 @@ int ax_read(const AxSpan *s, AxSection ref, AxCurve *out) {
 int ax_point(const AxSpan *s, double u, double v, AxPoint *out) {
     if (!out || !unit(u) || !unit(v)) return AX_INVALID;
     int status = ax_validate(s);
-    if (status == AX_OK) *out = at(section_at(s, u), v);
+    if (status != AX_OK) return status;
+    const AxPointDecision *p = &s->point;
+    if (p->mode != AX_NONE && u == p->u.station && v == p->v)
+        *out = p->mode == AX_KEEP ? p->value : ax_add(at(base(s, u), v), p->value);
+    else
+        *out = at(section_at(s, u), v);
     return status;
 }
 
@@ -169,7 +215,8 @@ int ax_target(const AxSpan *s, AxSection ref, uint32_t mode, AxCurve target,
     if (status != AX_OK) return status;
     if (mode != AX_KEEP && mode != AX_MOVE) return AX_INVALID;
     if (ref.u == 0 || ref.u == 1) return AX_PROTECTED;
-    if (s->mode != AX_NONE && ref.u != s->region.station) return AX_OCCUPIED;
+    if (s->point.mode != AX_NONE ||
+        (s->mode != AX_NONE && ref.u != s->region.station)) return AX_OCCUPIED;
     if (!valid_curve(target)) return AX_NUMERIC;
     AxSpan next = *s;
     next.mode = mode;
@@ -177,6 +224,25 @@ int ax_target(const AxSpan *s, AxSection ref, uint32_t mode, AxCurve target,
     /* Always measure against the underlying span. Measuring against the
        displayed curve here would lose the effect of the previous edit. */
     next.value = mode == AX_KEEP ? target : difference(target, base(s, ref.u));
+    return propose(s, next, out);
+}
+
+int ax_place(const AxSpan *s, AxSection ref, uint32_t mode, double v,
+             AxPoint target, double left, double right, AxOrigin origin,
+             AxProposal *out) {
+    int status = resolve(s, ref);
+    if (status != AX_OK) return status;
+    if (!unit(v) || (mode != AX_KEEP && mode != AX_MOVE)) return AX_INVALID;
+    if (ref.u == 0 || ref.u == 1 || v == 0 || v == 1) return AX_PROTECTED;
+    if (s->mode != AX_NONE || (s->point.mode != AX_NONE &&
+        (s->point.u.station != ref.u || s->point.v != v))) return AX_OCCUPIED;
+    if (!bounded(target)) return AX_NUMERIC;
+    AxSpan next = *s;
+    next.point = (AxPointDecision){
+        .u={left, ref.u, right}, .v=v, .origin=origin,
+        .mode=mode, .completion=AX_EQUAL_INNER,
+        .value=mode == AX_KEEP ? target : ax_sub(target, at(base(s, ref.u), v))
+    };
     return propose(s, next, out);
 }
 
@@ -188,14 +254,7 @@ int ax_through(const AxSpan *s, AxSection ref, uint32_t mode, double v,
     int status = ax_read(s, ref, &c);
     if (status != AX_OK) return status;
     if (v == 0 || v == 1) return AX_PROTECTED;
-    /* B1(v) + B2(v) = 3v(1-v). Divide per component to avoid overflowing
-       the reciprocal when the point is extremely close to an endpoint. */
-    double influence = 3.0*v*(1.0-v);
-    if (!(influence > 0)) return AX_NUMERIC;
-    AxPoint diff = ax_sub(target, at(c, v));
-    AxPoint d = {diff.x/influence, diff.y/influence, diff.z/influence};
-    c.p[1] = ax_add(c.p[1], d);
-    c.p[2] = ax_add(c.p[2], d);
+    c = through(c, inner_change(ax_sub(target, at(c, v)), v));
     return ax_target(s, ref, mode, c, left, right, out);
 }
 
@@ -211,22 +270,31 @@ int ax_boundaries(const AxSpan *s, AxCurve a, AxCurve b, AxProposal *out) {
 int ax_release(const AxSpan *s, AxProposal *out) {
     int status = ax_validate(s);
     if (status != AX_OK) return status;
-    if (s->mode == AX_NONE) return AX_INVALID;
+    if (s->mode == AX_NONE && s->point.mode == AX_NONE) return AX_INVALID;
     AxSpan next = *s;
     next.mode = AX_NONE;
+    next.point = (AxPointDecision){0};
     next.value = (AxCurve){0};
     next.region = (AxRegion){0};
     return propose(s, next, out);
+}
+
+static int same_region(AxRegion a, AxRegion b) {
+    return a.left == b.left && a.station == b.station && a.right == b.right;
 }
 
 static int same_source(const AxSpan *a, const AxSpan *b) {
     if (a->id != b->id || a->revision != b->revision ||
         a->mode != b->mode || a->lock_sides != b->lock_sides ||
         !same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) return 0;
+    const AxPointDecision *p = &a->point, *q = &b->point;
+    if (p->mode != q->mode) return 0;
+    if (p->mode != AX_NONE)
+        return same_region(p->u, q->u) && p->v == q->v &&
+               p->completion == q->completion && same_point(p->value, q->value) &&
+               p->origin.kind == q->origin.kind && p->origin.source == q->origin.source;
     return a->mode == AX_NONE ||
-           (a->region.left == b->region.left &&
-            a->region.station == b->region.station &&
-            a->region.right == b->region.right && same_curve(&a->value, &b->value));
+           (same_region(a->region, b->region) && same_curve(&a->value, &b->value));
 }
 
 int ax_accept(AxSpan *s, const AxProposal *proposal) {

@@ -99,7 +99,7 @@ The first implementation needs no general-purpose constraint solver, language pa
 
 ### M1.1 · Retain the decision independently
 
-Today [a point edit](SPEC.md#direct-point-control) constructs a whole cubic section. Keep this behaviour for existing definitions. Add an independent point decision so a second instruction can change the provisional curve around the first point. Preserve the distinction between an absolute target and an offset from the underlying base.
+The original [point edit](SPEC.md#direct-point-control) constructs a whole cubic section. Keep this behaviour for existing definitions. Add an independent point decision so a second instruction can change the provisional curve around the first point. Preserve the distinction between an absolute target and an offset from the underlying base.
 
 | Retain separately | What must be recoverable |
 |---|---|
@@ -182,7 +182,7 @@ The first world remains the car, road, landscape and physical track described in
 
 **Baseline at [acf2ee0b](https://github.com/braindamp/3daxiom/commit/acf2ee0b87cf33f5d7f1df36a736b4f78173c185).** One span, one retained section, proposal and acceptance, native persistence, CPU inspection and approximate picking exist in source. The earlier native build succeeded. The Rust binding and runtime behaviour remain unverified. The 14 December update records design decisions only.
 
-**Next when authorised** — begin with M1.1. Complete one meaningful increment at a time in this order.
+**M1.1 implemented** — continue with M1.2. Complete one meaningful increment at a time in this order.
 
 1. Retain an independent point decision through proposal, acceptance, boundary changes and reload. Preserve existing whole-section semantics.
 2. Localise the response in both material directions.

@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**14 December 2026 · Plan integrated · M1 partially implemented · Development paused**
+**14 December 2026 · M1.1 implemented · Native build succeeded**
 
 ## Resume here
 
@@ -22,9 +22,9 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md) still covers one span and one active section. A point edit retains the whole resulting section. The earlier native build succeeded. Rust compilation and runtime verification remain outstanding. The 14 December review changed documentation only. Resume development only on user direction.
+**Current state.** The [native contract](SPEC.md) covers one span with one independent point or whole section. M1.1 is implemented. The C library and CLI compiled. Rust compilation and runtime verification remain outstanding. No tests created or run.
 
-**Next when authorised** — follow the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks), beginning with M1.1. Retain the independent point decision, its permissions, protections, provenance and completion rule through a revision and reload. Preserve existing whole-section Keep and Move records. The [scope of acceptance](NEURALESE.md#what-acceptance-commits) governs what can change later.
+**Next** — M1.2 in the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Add independent v support, a continuous section readout for piecewise responses and an explicit limit on cubic conversion. Keep the point decision unchanged when revising the completion.
 
 **First integrated objective.** Hold one point and bring another onto a calibrated guide. First add [local responses](GEOMETRY.md#one-protected-point-and-one-controlled-point) and simultaneous decisions. Then connect the [projection derivation](GEOMETRY.md#the-same-idea-in-a-view) to a fixed view. Let the author revise either decision or correct the correspondence. Current picks are approximate and limited to our own inspection views.
 
@@ -144,5 +144,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **13 December 2026 · Create first.** Hardware may eventually be the remaining limit. Reaching it is never an objective. Avoid wasted computation and preserve creative freedom. This supersedes earlier hardware targets and the instruction to select detail by compute budget.
 
 **14 December 2026 · Architecture review and roadmap.** Reconciled the two research reports with the source at [acf2ee0b](https://github.com/braindamp/3daxiom/commit/acf2ee0b87cf33f5d7f1df36a736b4f78173c185). Added the [fourth principle](VISION.md#preserve-undecided-freedom), independent retained decisions, local and coupled responses, and reasoning about incomplete geometry. Brought a restricted M2 image interaction into the first integrated objective. Keep the existing implementation and defer backend and solver commitments until needed. External comparisons remain unverified. No new development, tests or changes to the historical M0 material.
+
+**14 December 2026 · M1.1.** A model can hold an observation with `keep-point`, revise it through `active` and inspect the assumed equal-inner completion. Move keeps the point offset from the underlying span. The v2 document carries the decision, permissions, origin and completion. V1 curves and the `ax_through` operation keep whole-section meaning. A second property still needs simultaneous resolution.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

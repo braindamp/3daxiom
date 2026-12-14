@@ -68,11 +68,62 @@ pub enum Mode {
     Move = 2,
 }
 
+/// Grounds for a point decision. Source IDs belong to the design.
+/// For a snapshot of this span, use its revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Design(u64),
+    Snapshot(u64),
+    Evidence(u64),
+    Inference(u64),
+    Assumption(u64),
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct RawOrigin {
+    source: u64,
+    kind: u32,
+}
+
+impl From<Origin> for RawOrigin {
+    fn from(origin: Origin) -> Self {
+        let (kind, source) = match origin {
+            Origin::Design(id) => (0, id),
+            Origin::Snapshot(id) => (1, id),
+            Origin::Evidence(id) => (2, id),
+            Origin::Inference(id) => (3, id),
+            Origin::Assumption(id) => (4, id),
+        };
+        Self { source, kind }
+    }
+}
+
+impl RawOrigin {
+    fn origin(&self) -> Origin {
+        match self.kind {
+            0 => Origin::Design(self.source),
+            1 => Origin::Snapshot(self.source),
+            2 => Origin::Evidence(self.source),
+            3 => Origin::Inference(self.source),
+            4 => Origin::Assumption(self.source),
+            _ => unreachable!("invalid native origin"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Completion {
+    EqualInner,
+}
+
 /// The requested result at the observed station. Both modes take an absolute
 /// target. The engine derives any displacement.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Target {
     Curve(Curve),
+    /// Retain only this material point. The surrounding curve is provisional.
+    Point { v: f64, point: Point, origin: Origin },
     /// Place one point with `0 < v < 1` while preserving the section endpoints.
     /// Both interior controls move together. The resulting section supplies
     /// the target.
@@ -88,6 +139,16 @@ impl From<Curve> for Target {
 /// The single active decision, including the extent over which it acts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Retained {
+    Point {
+        u: f64,
+        v: f64,
+        interval: Interval,
+        mode: Mode,
+        /// World position for Keep, displacement from the base for Move.
+        value: Point,
+        origin: Origin,
+        completion: Completion,
+    },
     Keep {
         u: f64,
         interval: Interval,
@@ -132,6 +193,17 @@ struct Region {
     right: f64,
 }
 
+#[repr(C)]
+#[derive(Debug)]
+struct PointDecision {
+    u: Region,
+    v: f64,
+    value: Point,
+    origin: RawOrigin,
+    mode: u32,
+    completion: u32,
+}
+
 /// Read-only access shared by accepted geometry and proposal previews.
 /// Only a [`Session`] can issue handles for editing.
 #[repr(C)]
@@ -145,6 +217,7 @@ pub struct Span {
     value: Curve,
     mode: u32,
     lock_sides: u32,
+    decision: PointDecision,
 }
 
 impl Span {
@@ -172,6 +245,25 @@ impl Span {
     }
 
     pub fn retained(&self) -> Option<Retained> {
+        let p = &self.decision;
+        if p.mode != 0 {
+            return Some(Retained::Point {
+                u: p.u.station,
+                v: p.v,
+                interval: Interval { left: p.u.left, right: p.u.right },
+                mode: match p.mode {
+                    1 => Mode::Keep,
+                    2 => Mode::Move,
+                    _ => unreachable!("invalid native point mode"),
+                },
+                value: p.value,
+                origin: p.origin.origin(),
+                completion: match p.completion {
+                    1 => Completion::EqualInner,
+                    _ => unreachable!("invalid native completion"),
+                },
+            });
+        }
         let u = self.region.station;
         let interval = Interval {
             left: self.region.left,
@@ -287,7 +379,7 @@ impl Session {
         self.current.read(section)
     }
 
-    /// Establish or replace the decision at this station. To change stations,
+    /// Establish or replace the same property. To change scope or location,
     /// first accept a [release](Self::release) and observe the new revision.
     /// A replacement supersedes the old interval too. Points outside the
     /// new interval return to the base.
@@ -301,13 +393,16 @@ impl Session {
         let mode = mode as u32;
         let Interval { left, right } = interval;
         let target = target.into();
-        // SAFETY: Both routines validate the handle against the immutable
+        // SAFETY: The routines validate the handle against the immutable
         // span and initialize both proposal snapshots on success.
         unsafe {
             output(|out| match target {
                 Target::Curve(curve) => {
                     ffi::ax_target(&self.current, section, mode, curve, left, right, out)
                 }
+                Target::Point { v, point, origin } => ffi::ax_place(
+                    &self.current, section, mode, v, point, left, right, origin.into(), out,
+                ),
                 Target::Through { v, point } => {
                     ffi::ax_through(&self.current, section, mode, v, point, left, right, out)
                 }
@@ -356,7 +451,7 @@ impl fmt::Display for Error {
             Self::Invalid => "invalid definition, parameter, interval or operation",
             Self::Stale => "the reference or proposal belongs to another span or revision",
             Self::Protected => "the change conflicts with a protected boundary or endpoint",
-            Self::Occupied => "release the existing section before choosing another station",
+            Self::Occupied => "revise the active property or explicitly release it",
             Self::Numeric => "the geometry exceeds the evaluator's numeric range",
             Self::Exhausted => "the span identity or revision space is exhausted",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
@@ -392,7 +487,7 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 
 // Mirrors include/axiom.h. C output fields use integer tags, never Rust enums.
 mod ffi {
-    use super::{c_int, Curve, Point, Proposal, Section, Span};
+    use super::{c_int, Curve, Point, Proposal, RawOrigin, Section, Span};
 
     extern "C" {
         pub fn ax_line(start: Point, end: Point) -> Curve;
@@ -407,6 +502,17 @@ mod ffi {
             target: Curve,
             left: f64,
             right: f64,
+            out: *mut Proposal,
+        ) -> c_int;
+        pub fn ax_place(
+            span: *const Span,
+            section: Section,
+            mode: u32,
+            v: f64,
+            target: Point,
+            left: f64,
+            right: f64,
+            origin: RawOrigin,
             out: *mut Proposal,
         ) -> c_int;
         pub fn ax_through(
