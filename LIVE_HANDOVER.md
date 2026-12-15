@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**14 December 2026 · First integrated interaction in source · Native build succeeded**
+**15 December 2026 · M1.4 underway · Native build succeeded**
 
 ## Resume here
 
@@ -24,7 +24,7 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 **Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. C library and CLI compiled with warnings treated as errors. Rust source updated, toolchain unavailable. No tests created or run. Runtime behaviour and round trips remain unverified.
 
-**Next** — step 6 of the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Let a single contribution supply boundaries, protections and interior decisions. Give alternatives distinct proposal identities and preserve the camera and selection map with each. Allow the author to adopt one property and re-evaluate under current protections. Keep approximate picks distinguishable from exact retained features.
+**Next** — finish step 6 of the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Connect typed contributions to the CLI. Keep independent selection maps and let a model adopt one selected property of a preview, with a new proposal evaluated against the accepted source.
 
 **First integrated objective.** Supply the external image ID, dimensions, projection matrix and finite guide. Two inspection handles can express `align` with `holding` on one revision. `project` and `compare` show the geometric consequence under the fixed camera. After acceptance, revise either decision via `active`, correct the guide or change the correspondence with `rebind`. The user still supplies calibration, correspondence and permitted direction. The comparison is a wireframe with unknown visibility. The caller retains the original image.
 
@@ -154,5 +154,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **14 December 2026 · Fixed comparison.** V5 records an external image ID, dimensions, projection and optional guide. The CLI projects a point and compares wireframes under the same calibration, optionally embedding a supplied PNG. Image interpretation, calibration and source selection remain external.
 
 **14 December 2026 · Live guide.** The retained world line and finite guide determine a projected position. Rebinding removes the previous response before deriving the new anchor. V6 retains the line and reads V1–V5. A projection condition can be replaced by a position or displacement snapshot. No inference of depth or visibility.
+
+**15 December 2026 · M1.4 identity and contributions.** A proposal has a transient state distinct from the revision it proposes. Handles expire even when accepting the observed preview. A [typed contribution](SPEC.md#unified-contributions) can combine boundaries, a side lock, reference, section and independent points. The existing document stores the accepted definition only. Native compilation succeeded, Rust and runtime remain unverified.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

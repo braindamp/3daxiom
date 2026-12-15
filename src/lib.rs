@@ -198,6 +198,7 @@ pub struct Section {
     id: u64,
     revision: u64,
     u: f64,
+    state: u64,
 }
 
 impl Section {
@@ -347,6 +348,7 @@ pub struct Span {
     lock_sides: u32,
     points: [PointDecision; 2],
     reference: Reference,
+    state: u64,
 }
 
 impl Span {
@@ -461,6 +463,135 @@ impl Span {
     }
 }
 
+/// A point contribution in material coordinates, including its response.
+#[derive(Clone, Copy, Debug)]
+pub struct PointGoal {
+    pub u: f64,
+    pub v: f64,
+    pub interval: Interval,
+    pub completion: Completion,
+    pub value: Goal,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Goal {
+    Position { mode: Mode, target: Point, origin: Origin },
+    Guide { anchor: Point, direction: Point },
+}
+
+#[repr(C)]
+struct RawGoal {
+    u: Region,
+    v: f64,
+    target: Point,
+    origin: RawOrigin,
+    response: Response,
+    direction: Point,
+    mode: u32,
+}
+
+#[repr(C)]
+struct RawContribution {
+    id: u64,
+    source_state: u64,
+    boundaries: u32,
+    lock_sides: u32,
+    a: Curve,
+    b: Curve,
+    reference: Reference,
+    section: Region,
+    target: Curve,
+    mode: u32,
+    count: u32,
+    points: [RawGoal; 2],
+}
+
+/// Partial facts. A new design needs boundaries before it has a preview.
+#[derive(Clone, Debug)]
+pub struct Contribution {
+    source: Option<(u64, u64)>,
+    sides: Sides,
+    pub boundaries: Option<(Curve, Curve)>,
+    pub reference: Option<Reference>,
+    pub section: Option<(f64, Interval, Mode, Curve)>,
+    pub points: Vec<PointGoal>,
+}
+
+impl Contribution {
+    pub fn new(sides: Sides) -> Self {
+        Self {
+            source: None, sides, boundaries: None, reference: None,
+            section: None, points: Vec::new(),
+        }
+    }
+
+    fn raw(&self, id: u64) -> Result<RawContribution, Error> {
+        if self.points.len() > 2 { return Err(Error::Occupied); }
+        // SAFETY: All native fields are integers or floats. Zero denotes absence.
+        let mut c: RawContribution = unsafe { std::mem::zeroed() };
+        c.id = id;
+        c.source_state = self.source.map_or(0, |(_, state)| state);
+        c.lock_sides = (self.sides == Sides::Locked) as u32;
+        if let Some((a, b)) = self.boundaries {
+            c.boundaries = 1;
+            c.a = a;
+            c.b = b;
+        }
+        if let Some(r) = self.reference {
+            if r.image == 0 { return Err(Error::NoCamera); }
+            c.reference = r;
+        }
+        if let Some((station, Interval { left, right }, mode, target)) = self.section {
+            c.section = Region { left, station, right };
+            c.mode = mode as u32;
+            c.target = target;
+        }
+        for (row, goal) in c.points.iter_mut().zip(&self.points) {
+            let Interval { left, right } = goal.interval;
+            row.u = Region { left, station: goal.u, right };
+            row.v = goal.v;
+            row.response = goal.completion.into();
+            match goal.value {
+                Goal::Position { mode, target, origin } => {
+                    row.mode = mode as u32;
+                    row.target = target;
+                    row.origin = origin.into();
+                }
+                Goal::Guide { anchor, direction } => {
+                    row.mode = 3;
+                    row.target = anchor;
+                    row.direction = direction;
+                }
+            }
+        }
+        c.count = self.points.len() as u32;
+        Ok(c)
+    }
+
+    pub fn create(&self) -> Result<Creation, Error> {
+        if self.source.is_some() { return Err(Error::Stale); }
+        let raw = self.raw(next_id()?)?;
+        // SAFETY: Null explicitly selects creation. Success initializes the proposal.
+        unsafe { output(|out| ffi::ax_contribute(std::ptr::null(), &raw, out)).map(Creation) }
+    }
+}
+
+#[derive(Debug)]
+#[must_use]
+pub struct Creation(Proposal);
+
+impl Creation {
+    pub fn preview(&self) -> &Span { self.0.preview() }
+    pub fn id(&self) -> u64 { self.0.id() }
+    pub fn accept(self) -> Result<Session, Error> {
+        let proposal = self.0;
+        // SAFETY: The zero span represents an empty destination for creation.
+        let mut current: Span = unsafe { std::mem::zeroed() };
+        check(unsafe { ffi::ax_accept(&mut current, &proposal) })?;
+        Ok(Session { current })
+    }
+}
+
 /// An independent candidate. Dropping it leaves the session untouched.
 #[repr(C)]
 #[derive(Debug)]
@@ -471,6 +602,16 @@ pub struct Proposal {
 }
 
 impl Proposal {
+    /// Distinct even for proposals with the same prospective revision.
+    pub fn id(&self) -> u64 {
+        self.after.state
+    }
+
+    /// The resulting handle can only be read against this preview.
+    pub fn observe(&self, u: f64) -> Result<Section, Error> {
+        self.after.observe(u)
+    }
+
     pub fn before(&self) -> &Span {
         &self.before
     }
@@ -487,15 +628,32 @@ pub struct Session {
     current: Span,
 }
 
+fn next_id() -> Result<u64, Error> {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+    NEXT_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .map_err(|_| Error::Exhausted)
+}
+
 impl Session {
+    pub fn contribution(&self) -> Contribution {
+        let mut draft = Contribution::new(Sides::Free);
+        draft.source = Some((self.current.id, self.current.state));
+        draft
+    }
+
+    pub fn contribute(&self, draft: &Contribution) -> Result<Proposal, Error> {
+        if draft.source != Some((self.current.id, self.current.state)) {
+            return Err(Error::Stale);
+        }
+        let raw = draft.raw(self.current.id)?;
+        // SAFETY: The inputs are live and immutable, with a separate output.
+        unsafe { output(|out| ffi::ax_contribute(&self.current, &raw, out)) }
+    }
+
     /// Join corresponding points of two oriented boundaries by straight lines.
     /// The first accepted revision is 1.
     pub fn new(a: Curve, b: Curve, sides: Sides) -> Result<Self, Error> {
-        // Only uniqueness matters. Never wrap and reuse a previous identity.
-        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-        let id = NEXT_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .map_err(|_| Error::Exhausted)?;
+        let id = next_id()?;
         let locked = (sides == Sides::Locked) as c_int;
         // SAFETY: C receives owned boundary values and initializes a full span
         // on success. No pointers survive the call.
@@ -688,6 +846,7 @@ pub enum Error {
     Parallel,
     Outside,
     Bound,
+    Incomplete,
     Unknown(c_int),
 }
 
@@ -711,6 +870,7 @@ impl fmt::Display for Error {
             Self::Parallel => "direction parallel to the guide plane",
             Self::Outside => "intersection beyond the finite guide",
             Self::Bound => "guide already bound",
+            Self::Incomplete => "creation needs both oriented boundaries",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -738,6 +898,7 @@ fn check(status: c_int) -> Result<(), Error> {
         15 => Error::Parallel,
         16 => Error::Outside,
         17 => Error::Bound,
+        18 => Error::Incomplete,
         code => Error::Unknown(code),
     })
 }
@@ -756,11 +917,14 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 // Mirrors include/axiom.h. C output fields use integer tags, never Rust enums.
 mod ffi {
     use super::{
-        c_int, Curve, Pixel, Point, Profile, Proposal, RawOrigin, RawPlacement, Reference,
+        c_int, Curve, Pixel, Point, Profile, Proposal, RawContribution, RawOrigin, RawPlacement, Reference,
         Response, Section, Span,
     };
 
     extern "C" {
+        pub fn ax_contribute(
+            span: *const Span, input: *const RawContribution, out: *mut Proposal,
+        ) -> c_int;
         pub fn ax_reference(span: *const Span, reference: Reference, out: *mut Proposal) -> c_int;
         pub fn ax_project(reference: *const Reference, point: Point, out: *mut Pixel) -> c_int;
         pub fn ax_line(start: Point, end: Point) -> Curve;

@@ -12,7 +12,7 @@ extern "C" {
 typedef struct { double x, y, z; } AxPoint;
 typedef struct { AxPoint p[4]; } AxCurve;
 typedef struct { double left, station, right; } AxRegion;
-typedef struct { uint64_t id, revision; double u; } AxSection;
+typedef struct { uint64_t id, revision; double u; uint64_t state; } AxSection;
 
 enum { AX_NONE, AX_KEEP, AX_MOVE, AX_ON_GUIDE };
 enum { AX_DESIGN, AX_SNAPSHOT, AX_EVIDENCE, AX_INFERENCE, AX_ASSUMPTION };
@@ -40,7 +40,7 @@ enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
     AX_EXHAUSTED, AX_NONCUBIC, AX_OVERLAP, AX_AMBIGUOUS,
     AX_REDUNDANT, AX_CONFLICT, AX_NO_CAMERA, AX_BEHIND, AX_NO_GUIDE,
-    AX_PARALLEL, AX_OUTSIDE, AX_BOUND
+    AX_PARALLEL, AX_OUTSIDE, AX_BOUND, AX_INCOMPLETE
 };
 
 /* Undistorted pinhole projection. Row-major Q maps world mm to image
@@ -67,6 +67,7 @@ typedef struct {
     uint32_t lock_sides; /* additionally preserve the spans at v=0 and v=1 */
     AxPointDecision points[AX_POINTS]; /* sorted by (u,v), empty entries last */
     AxReference reference; /* image == 0 means no calibration */
+    uint64_t state; /* transient identity, never persisted */
 } AxSpan;
 
 /* Value-only API. Inputs must be non-null. Keep proposals separate from the
@@ -77,6 +78,9 @@ const char *ax_error(int status);
 AxCurve ax_line(AxPoint start, AxPoint end);
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out);
 int ax_reference(const AxSpan *span, AxReference reference, AxProposal *out);
+/* Restore a validated definition with fresh observation identity. */
+int ax_restore(AxSpan *definition);
+int ax_is_preview(const AxSpan *span);
 int ax_validate(const AxSpan *span);
 int ax_observe(const AxSpan *span, double u, AxSection *out);
 /* A derived section snapshot. Add weight(local,v)*delta to cubic when
@@ -132,6 +136,30 @@ typedef struct {
     uint32_t mode;
 } AxPlacement;
 int ax_place_pair(const AxSpan *span, const AxPlacement pair[2], AxProposal *out);
+/* A partial contribution. Zero-initialize, then fill the supplied fields.
+   Keep and Move inputs are absolute. Offsets use the contributed base.
+   A guide goal supplies a world anchor and direction instead. */
+typedef struct {
+    AxRegion u;
+    double v;
+    AxPoint target;
+    AxOrigin origin;
+    AxResponse response;
+    AxPoint direction;
+    uint32_t mode;
+} AxPointGoal;
+typedef struct {
+    uint64_t id, source_state; /* source_state = 0 for creation */
+    uint32_t boundaries, lock_sides; /* lock_sides for creation only */
+    AxCurve a, b;
+    AxReference reference; /* image = 0 to inherit */
+    AxRegion section;
+    AxCurve target;
+    uint32_t mode, count;
+    AxPointGoal points[AX_POINTS];
+} AxContribution;
+/* Pass NULL for creation. Accept a creation into a zero-initialized span. */
+int ax_contribute(const AxSpan *span, const AxContribution *input, AxProposal *out);
 /* Change only support and completion. Preserve the exact retained value. */
 int ax_complete(const AxSpan *span, AxSection section, double left, double right,
                 AxResponse response, AxProposal *out);

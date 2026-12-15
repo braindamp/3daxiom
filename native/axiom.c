@@ -2,10 +2,37 @@
 #include "vector.h"
 #include <float.h>
 #include <stddef.h>
+#include <stdatomic.h>
+
+/* The prospective revision alone cannot distinguish sibling alternatives.
+   Reserve the upper bit for read-only candidates. Copies share identity. */
+#define PREVIEW (UINT64_C(1) << 63)
+
+static int identify(AxSpan *s, uint64_t kind) {
+    static _Atomic uint64_t serial = 0;
+    uint64_t n = atomic_load_explicit(&serial, memory_order_relaxed);
+    do {
+        if (n == PREVIEW-1) return AX_EXHAUSTED;
+    } while (!atomic_compare_exchange_weak_explicit(&serial, &n, n+1,
+              memory_order_relaxed, memory_order_relaxed));
+    s->state = (n+1) | kind;
+    return AX_OK;
+}
+
+int ax_is_preview(const AxSpan *s) {
+    return s && (s->state & PREVIEW) != 0;
+}
+
+int ax_restore(AxSpan *s) {
+    if (!s || s->state) return AX_INVALID;
+    int status = ax_validate(s);
+    return status == AX_OK ? identify(s, 0) : status;
+}
 
 const char *ax_error(int status) {
     switch (status) {
     case AX_OK:        return "ok";
+    case AX_INCOMPLETE: return "supply both oriented boundaries before realisation";
     case AX_INVALID:   return "invalid definition, mode or material coordinate";
     case AX_STALE:     return "source has changed; observe the current revision";
     case AX_PROTECTED: return "the requested change would move a protected endpoint";
@@ -266,7 +293,7 @@ double ax_peak(const AxSpan *s) {
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out) {
     if (!out || (lock_sides != 0 && lock_sides != 1)) return AX_INVALID;
     AxSpan s = {.id=id, .revision=1, .a=a, .b=b, .lock_sides=(uint32_t)lock_sides};
-    int status = ax_validate(&s);
+    int status = ax_restore(&s);
     if (status == AX_OK) *out = s;
     return status;
 }
@@ -274,7 +301,8 @@ int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out) {
 int ax_observe(const AxSpan *s, double u, AxSection *out) {
     if (!out || !unit(u)) return AX_INVALID;
     int status = ax_validate(s);
-    if (status == AX_OK) *out = (AxSection){s->id, s->revision, u};
+    if (!s || !s->state) return AX_INVALID;
+    if (status == AX_OK) *out = (AxSection){s->id, s->revision, u, s->state};
     return status;
 }
 
@@ -282,7 +310,7 @@ static int resolve(const AxSpan *s, AxSection ref) {
     if (!unit(ref.u)) return AX_INVALID;
     int status = ax_validate(s);
     if (status != AX_OK) return status;
-    return (ref.id == s->id && ref.revision == s->revision) ? AX_OK : AX_STALE;
+    return (ref.id == s->id && ref.revision == s->revision && ref.state == s->state && s->state) ? AX_OK : AX_STALE;
 }
 
 /* On each half use the distance to the closer endpoint. This avoids
@@ -394,9 +422,11 @@ int ax_point(const AxSpan *s, double u, double v, AxPoint *out) {
 
 static int propose(const AxSpan *s, AxSpan candidate, AxProposal *out) {
     if (!out) return AX_INVALID;
+    if (!s->state || ax_is_preview(s)) return AX_STALE;
     if (s->revision == UINT64_MAX) return AX_EXHAUSTED;
     candidate.revision = s->revision + 1;
     int status = ax_validate(&candidate);
+    if (status == AX_OK) status = identify(&candidate, PREVIEW);
     if (status == AX_OK) *out = (AxProposal){*s, candidate};
     return status;
 }
@@ -443,7 +473,7 @@ int ax_place(const AxSpan *s, AxSection ref, uint32_t mode, double v,
    response after all requested replacements have been installed. */
 static int put_point(const AxSpan *s, AxSpan *next, const AxPlacement *x) {
     double u = x->section.u, v = x->v;
-    if (s->id != x->section.id || s->revision != x->section.revision) return AX_STALE;
+    if (s->state != x->section.state || s->id != x->section.id || s->revision != x->section.revision) return AX_STALE;
     if (!unit(u) || !unit(v) || (x->mode != AX_KEEP && x->mode != AX_MOVE))
         return AX_INVALID;
     if (u == 0 || u == 1 || v == 0 || v == 1) return AX_PROTECTED;
@@ -558,6 +588,82 @@ int ax_place_pair(const AxSpan *s, const AxPlacement pair[2], AxProposal *out) {
     return propose(s, next, out);
 }
 
+int ax_contribute(const AxSpan *s, const AxContribution *c, AxProposal *out) {
+    if (!c || !out || !c->id || c->count > AX_POINTS || c->boundaries > 1 ||
+        c->mode > AX_MOVE || c->lock_sides > 1) return AX_INVALID;
+    AxSpan next = {0};
+    if (s) {
+        if (s->state != c->source_state || c->id != s->id || ax_is_preview(s))
+            return AX_STALE;
+        int status = ax_validate(s);
+        if (status != AX_OK) return status;
+        if (c->lock_sides) return AX_INVALID;
+        next = *s;
+    } else {
+        if (c->source_state) return AX_STALE;
+        if (!c->boundaries) return AX_INCOMPLETE;
+        next.id = c->id;
+        next.revision = 1;
+        next.lock_sides = c->lock_sides;
+    }
+    if (c->boundaries) {
+        if (!valid_curve(c->a) || !valid_curve(c->b)) return AX_NUMERIC;
+        next.a = c->a;
+        next.b = c->b;
+    }
+    if (c->reference.image || c->reference.guide) {
+        int status = ax_check_reference(&c->reference);
+        if (status != AX_OK) return status;
+        for (int i = 0; i < AX_POINTS; ++i)
+            if (next.points[i].mode == AX_ON_GUIDE &&
+                (next.reference.image != c->reference.image ||
+                 next.reference.guide != c->reference.guide)) return AX_BOUND;
+        next.reference = c->reference;
+    }
+    if (c->mode) {
+        if (!valid_region(c->section)) return AX_INVALID;
+        if (!valid_curve(c->target)) return AX_NUMERIC;
+        if (next.mode && next.region.station != c->section.station) return AX_OCCUPIED;
+        next.region = c->section;
+        next.mode = c->mode;
+        next.value = c->mode == AX_KEEP ? c->target
+                   : difference(c->target, base(&next, c->section.station));
+    }
+    /* Every row sees the final base. Do not evaluate a partially replaced
+       definition, which could violate a side lock or guide temporarily. */
+    for (unsigned i = 0; i < c->count; ++i) {
+        const AxPointGoal *p = c->points+i;
+        if (i && p->u.station == c->points[0].u.station && p->v == c->points[0].v) {
+            if (p->mode == AX_ON_GUIDE || c->points[0].mode == AX_ON_GUIDE)
+                return AX_AMBIGUOUS;
+            const AxPointGoal *q = c->points;
+            if (!same_point(p->target, q->target)) return AX_CONFLICT;
+            if (p->mode == q->mode && p->u.left == q->u.left && p->u.right == q->u.right &&
+                p->response.rule == q->response.rule && p->response.left == q->response.left &&
+                p->response.right == q->response.right && p->origin.kind == q->origin.kind &&
+                p->origin.source == q->origin.source) return AX_REDUNDANT;
+            return AX_AMBIGUOUS;
+        }
+        AxSection ref = {next.id, next.revision, p->u.station, next.state};
+        int guide = p->mode == AX_ON_GUIDE;
+        AxPlacement x = {ref, p->v, p->target, p->u.left, p->u.right,
+                         p->origin, p->response, guide ? AX_KEEP : p->mode};
+        if (guide) x.origin = (AxOrigin){next.reference.guide, AX_DESIGN};
+        int status = put_point(&next, &next, &x);
+        if (status != AX_OK) return status;
+        if (guide) {
+            int k = find_point(&next, ref.u, p->v);
+            next.points[k].mode = AX_ON_GUIDE;
+            next.points[k].direction = p->direction;
+        }
+    }
+    if (s) return propose(s, next, out);
+    int status = ax_validate(&next);
+    if (status == AX_OK) status = identify(&next, PREVIEW);
+    if (status == AX_OK) *out = (AxProposal){.after=next};
+    return status;
+}
+
 int ax_complete(const AxSpan *s, AxSection ref, double left, double right,
                 AxResponse response, AxProposal *out) {
     int status = resolve(s, ref);
@@ -609,7 +715,7 @@ int ax_release(const AxSpan *s, AxProposal *out) {
     const AxPointDecision *p = s->points;
     if (!s->mode && !p->mode) return AX_INVALID;
     if ((s->mode && p->mode) || s->points[1].mode) return AX_AMBIGUOUS;
-    AxSection ref = {s->id, s->revision, s->mode ? s->region.station : p->u.station};
+    AxSection ref = {s->id, s->revision, s->mode ? s->region.station : p->u.station, s->state};
     return ax_release_at(s, ref, s->mode ? 0 : p->v, out);
 }
 
@@ -669,7 +775,7 @@ static void include_changes(AxExtent *box, const AxSpan *a, const AxSpan *b) {
 int ax_affected(const AxProposal *proposal, AxExtent *out) {
     if (!proposal || !out) return 0;
     const AxSpan *a = &proposal->before, *b = &proposal->after;
-    if (!same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) {
+    if (!a->id || !same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) {
         *out = (AxExtent){0, 1, 0, 1};
         return 1;
     }
@@ -691,7 +797,7 @@ static int same_reference(const AxReference *a, const AxReference *b) {
 }
 
 static int same_source(const AxSpan *a, const AxSpan *b) {
-    if (a->id != b->id || a->revision != b->revision ||
+    if (a->state != b->state || a->id != b->id || a->revision != b->revision ||
         !same_reference(&a->reference, &b->reference) ||
         a->mode != b->mode || a->lock_sides != b->lock_sides ||
         !same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) return 0;
@@ -711,12 +817,16 @@ static int same_source(const AxSpan *a, const AxSpan *b) {
 
 int ax_accept(AxSpan *s, const AxProposal *proposal) {
     if (!s || !proposal) return AX_INVALID;
+    if (!ax_is_preview(&proposal->after) || ax_is_preview(s)) return AX_INVALID;
     if (!same_source(s, &proposal->before)) return AX_STALE;
     if (s->revision == UINT64_MAX) return AX_EXHAUSTED;
     const AxSpan *next = &proposal->after;
-    if (s->id != next->id || next->revision != s->revision+1 ||
-        s->lock_sides != next->lock_sides) return AX_INVALID;
+    if (next->revision != s->revision+1) return AX_INVALID;
+    if (s->id && (s->id != next->id || s->lock_sides != next->lock_sides))
+        return AX_INVALID;
     int status = ax_validate(next);
-    if (status == AX_OK) *s = *next;
+    AxSpan accepted = *next;
+    if (status == AX_OK) status = identify(&accepted, 0);
+    if (status == AX_OK) *s = accepted;
     return status;
 }

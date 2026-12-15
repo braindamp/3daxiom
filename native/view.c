@@ -68,7 +68,7 @@ int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
     material_grid(span, steps, 0, u, v, &rows, &cols);
     for (unsigned i = 0; i < rows; ++i) {
         AxProfile profile;
-        AxSection ref = {span->id, span->revision, u[i]};
+        AxSection ref = {span->id, span->revision, u[i], span->state};
         if (ax_profile(span, ref, &profile) != AX_OK) return 0;
         for (unsigned j = 0; j < cols; ++j) {
             AxPoint p;
@@ -172,7 +172,7 @@ static int project(AxView *view, const AxSpan *span, double az, double el) {
         v->u = u[k/view->cols];
         v->v = along[k%view->cols];
         if (k%view->cols == 0) {
-            AxSection ref = {span->id, span->revision, v->u};
+            AxSection ref = {span->id, span->revision, v->u, span->state};
             if (ax_profile(span, ref, &profile) != AX_OK) return 0;
         }
         AxPoint p;
@@ -483,7 +483,7 @@ static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *
     AxPixel previous[MAX_ROWS];
     for (unsigned i = 0; i < rows; ++i) {
         AxProfile profile;
-        AxSection ref = {s->id, s->revision, u[i]};
+        AxSection ref = {s->id, s->revision, u[i], s->state};
         if (ax_profile(s, ref, &profile) != AX_OK) return 0;
         AxPixel left = {0};
         for (unsigned j = 0; j < cols; ++j) {

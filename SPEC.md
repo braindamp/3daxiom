@@ -6,7 +6,7 @@ This is the contract for the first implementation of [observation as control](VI
 
 A span owns a nonzero 64-bit identity and a positive revision. Its two oriented boundaries A and B are cubic Bézier curves expressed in millimetres. A line uses the same representation with controls at thirds. The input supplies correspondence through the order and parameterisation of the two curves. The engine does not infer a better pairing.
 
-The coordinate u goes from A to B. The coordinate v runs along both curves. Both range from zero to one. A section is the **material curve at fixed u**. A point adds v. Neither coordinate denotes physical distance, a stationary cutting plane or a screen position. A reference records identity, revision and u. Only a reference to the current accepted state can initiate an edit.
+The coordinate u goes from A to B. The coordinate v runs along both curves. Both range from zero to one. A section is the **material curve at fixed u**. A point adds v. Neither coordinate denotes physical distance, a stationary cutting plane or a screen position. A reference records identity, revision, u and the transient state of its observation. Each creation, proposal, acceptance and reload receives a distinct state. Sibling previews can have the same revision. Their handles are read-only and cannot address one another or a later accepted span. Only a reference to the current accepted state can initiate an edit.
 
 ## Whole-section decisions
 
@@ -69,6 +69,12 @@ The point retains its material location, world anchor, direction, design choice 
 `rebind HANDLE` transfers the correspondence to a previously uncommitted point. The engine removes the old response before taking the new anchor. The CLI inherits the direction, support and completion unless explicitly changed. It declines a location outside the granted region. A bare `camera` reads back the accepted projection matrix.
 
 The geometric operation declines a parallel direction, an underdetermined intersection, unreliable arithmetic, nonpositive depth or an intersection beyond the segment. Only the projection is constrained. A wireframe does not determine visibility. The result carries no claim about occlusion, silhouette membership or true depth.
+
+## Unified contributions
+
+`AxContribution` can carry both oriented boundaries, their correspondence by parameter, a creation side lock, a reference, a whole-section target and up to two point goals. The caller can keep a partial contribution and supply missing facts later. New designs without both boundaries return AX_INCOMPLETE. A creation proposal accepts into an empty span at revision 1. An edit carries the current design ID and state and inherits omitted properties. Side locks persist.
+
+Keep and Move goals supply absolute positions. Compute Move offsets against the contributed base. An explicit guide goal supplies a world anchor and direction. Validate the joint result before offering a proposal. This permits simultaneous replacement of a boundary and a locked section that would disagree in an intermediate state. Rust exposes `Contribution::new`, `Contribution::create`, `Session::contribution` and `Session::contribute`. Proposals and partial contributions are transient.
 
 ## Ownership and failure
 

@@ -39,7 +39,7 @@ static int write_point(FILE *file, const AxPointDecision *p)
 
 int ax_save(FILE *file, const AxSpan *span)
 {
-    if (!file || !span || ax_validate(span) != AX_OK)
+    if (!file || !span || ax_is_preview(span) || ax_validate(span) != AX_OK)
         return 0;
     if (fprintf(file, "%s\nid %" PRIu64 "\nrevision %" PRIu64 "\n",
                 header, span->id, span->revision) < 0 ||
@@ -245,7 +245,7 @@ int ax_load(FILE *file, AxSpan *out)
             (!current && span.points[i].mode > AX_MOVE)) return 0;
     if ((current || v5) && !read_reference(file, &span.reference)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
-        fgetc(file) != EOF || ferror(file) || ax_validate(&span) != AX_OK)
+        fgetc(file) != EOF || ferror(file) || ax_restore(&span) != AX_OK)
         return 0;
     *out = span;
     return 1;

@@ -49,10 +49,11 @@ static const char *core_error(int status)
         [AX_NONCUBIC] = "noncubic", [AX_OVERLAP] = "overlap",
         [AX_AMBIGUOUS] = "ambiguous", [AX_REDUNDANT] = "redundant", [AX_CONFLICT] = "conflict",
         [AX_NO_CAMERA] = "no_camera", [AX_BEHIND] = "behind", [AX_NO_GUIDE] = "no_guide",
-        [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound"
+        [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound",
+        [AX_INCOMPLETE] = "incomplete"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_BOUND) return "geometry_error";
+    if (status <= AX_OK || status > AX_INCOMPLETE) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
