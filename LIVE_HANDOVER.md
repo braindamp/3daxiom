@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**15 December 2026 · First M1.4 interaction implemented · Native build succeeded**
+**15 December 2026 · M1.4 implemented · M1.5 mathematics proposed**
 
 ## Resume here
 
@@ -24,7 +24,7 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 **Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. C library and CLI compiled with warnings treated as errors. Rust source updated, toolchain unavailable. No tests created or run. Runtime behaviour and round trips remain unverified.
 
-**Next** — [step 7](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Extend exact definitions where required, beginning with an analytic circular arc and its frame. Preserve its defining properties through observation and revision. The current span still requires corresponding cubic boundaries. Keep the distinction between an exact definition and an approximation explicit.
+**Next** — implement the first [M1.5 decision](GEOMETRY.md#exact-circular-geometry-and-control) on High. Begin with a framed circular arc as a boundary on the existing interval domain. Carry its angular correspondence through continuous evaluation, point response, inspection and reload. Keep legacy cubics readable. A full turn initially has an explicit cut. Shared cylindrical dimensions, radius control from a guide and periodic editing follow separately.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 
@@ -160,5 +160,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **15 December 2026 · M1.4 identity and contributions.** A proposal has a transient state distinct from the revision it proposes. Handles expire even when accepting the observed preview. A [typed contribution](SPEC.md#unified-contributions) can combine boundaries, a side lock, reference, section and independent points. The existing document stores the accepted definition only. Native compilation succeeded, Rust and runtime remain unverified.
 
 **15 December 2026 · Selective acceptance.** The CLI keeps proposal-specific views and pick maps. A selection can transfer a position, displacement, cubic section, response rule or retained decision. Guide dependencies and wider permissions require explicit handling. Native library and CLI rebuilt with warnings as errors. No test cases or runs.
+
+**15 December 2026 · M1.5 mathematical decision.** The [section derivation](GEOMETRY.md#keep-the-response-mathematics) retains analytic arcs alongside existing polynomial and local responses. The [radius derivation](GEOMETRY.md#from-an-image-mark-to-a-shared-radius) shows when one mark can determine a shared dimension under retained decisions. Both are design work only. Source remains at [a609707](https://github.com/braindamp/3daxiom/commit/a609707d5def3a4deb05fac6458ccec00bc5a882). No compilation, builds or tests in this pass.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

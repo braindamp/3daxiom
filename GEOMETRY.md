@@ -2,7 +2,7 @@
 
 [Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
 
-**14 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. One point may carry a [live guide condition](SPEC.md#live-projection-condition). General coupled solves and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
+**15 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. One point may carry a [live guide condition](SPEC.md#live-projection-condition). [Exact circular geometry](#exact-circular-geometry-and-control), general coupled solves and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
 
 ## Making and changing unfamiliar form
 
@@ -150,3 +150,71 @@ A one-time edit can retain the derived displacement against the base. A persiste
 The algebra describes equalities in exact arithmetic. A finite evaluator must distinguish constraints satisfied by construction from approximate numeric observations and from properties it cannot establish. A preview is an evaluated consequence, never the only record of why the form looks as it does.
 
 For exact endpoint locks, share the defining value wherever possible. Distinguish an incompatible absolute section target from disagreement caused by rounding in two evaluation paths. If the evaluator cannot establish agreement, report that limitation. Only a declared tolerance authorises approximate satisfaction.
+
+## Exact circular geometry and control
+
+**15 December 2026 · M1.5 mathematical decision · Proposed for implementation.** The [current contract](SPEC.md) still uses cubic boundaries. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
+
+An intelligence that recognises a circular edge should be able to change its radius, put one of its points on an image guide or ask for a different local shape. These requests can agree at the selected point and disagree everywhere else. Keep the choice of **what may change** attached to the observation. Offer the radius only where the definition exposes it and the author has granted that freedom.
+
+### A curve carries a material correspondence
+
+Retain a centre O, a right-handed orthonormal frame (e, f, n), a positive radius r and a signed sweep ω in radians. The start direction is e, the normal is n and f = n × e. A partial arc has 0 < |ω| < 2π. A full turn carries an explicit orientation and shares its defining endpoint. Reject a degenerate frame. A direction hint may be projected into the plane when that interpretation is explicit. Projecting a required point would change the request.
+
+    q(v) = e cos(ωv) + f sin(ωv)
+    C(v) = O + r q(v)
+    C′(v) = rω (−e sin(ωv) + f cos(ωv))
+    C″(v) = −rω² q(v)
+
+Here v is the fraction of the signed sweep. Length is r|ω| and curvature magnitude is 1/r. A change to the sweep keeps a material fraction attached. A fixed world angle or a fixed distance from the start would require a different binding. Retain the parameter law through conversion. Even an exact rational representation of the same circular locus can place the same v at a different point. Reversing or moving the parameter origin requires a correspondence for dependent references or an explicit change of meaning.
+
+**Why this matters for a cylinder.** With one shared circular definition, B(v) = A(v) + Hn gives F(u,v) = O + uHn + r q(v) for nonzero signed height H. The shared radius has one owner. Two independent circles whose radii happen to agree retain two owners. Even congruent coaxial rims with a relative angular shift δ in their correspondence give
+
+    radius²(u) = r² [1 − 4u(1−u) sin²(δ/2)]
+
+by taking the squared length of the interpolated radial vector. The interior can collapse while both rims remain perfect circles. Preserve the correspondence and the shared definition wherever the author supplied them.
+
+A cylindrical **base** can carry a local response. A requirement that the **result** remain cylindrical restricts the available responses. Expose a permitted radius or frame edit in that case. Decline an unsupported local deformation under the requirement. An explicit radius edit can change both defining rims and must disclose that scope.
+
+### Keep the response mathematics
+
+At fixed u, interpolation, whole-section differences and the existing point responses use addition and scalar multiplication of functions of v. Evaluate those operations on curve definitions. For example, the equal-inner response extends to any starting curve by adding v(1−v)Δ/[t(1−t)]. Its derivation needs only the requested value and the endpoint conditions. The [protected cubic](#one-protected-point-and-one-controlled-point) and local quintic terms work the same way.
+
+For the first family of lines, cubics and arcs, a sufficient representation of a **derived section** is
+
+    P₃(v) + Σₖ [Aₖ (cos(αₖv) − 1) + Bₖ sin(αₖv)] + Σⱼ dⱼ wⱼ(v)
+
+P₃ is a vector polynomial of degree at most three. Each positive frequency α is a sweep magnitude, with orientation carried by B. The last terms are the existing piecewise local responses. This family is closed under the required linear combinations. Combine terms only where their parameter laws agree. Retain the original definitions independently of any simplification. Near zero, evaluate cos(x) − 1 as −2 sin²(x/2).
+
+A constant P and one harmonic with perpendicular equal-length nonzero A and B define a circle or arc with centre P − A and radius ‖A‖. A rigid placement preserves this property. Under a uniform scale the radius changes by the magnitude of the scale. Under a general linear map the two transformed vectors may define an ellipse. Certify circularity from the definition or established identities. Near equality of sampled lengths cannot grant a radius control.
+
+- **Keep** stores the target function. **Move** stores the vector difference against the base at the time of the decision. Freeze the operands of that difference or an equivalent independent vector function. A translation acts on positions and cancels in a difference.
+- Evaluate a profile, selected property, inspection view and export from the same functions. Permit exact cubic extraction only when established. Retain a continuous profile otherwise. Preserve the existing failure path for consumers requiring a single cubic.
+- Preserve authored lines as lines in the new path. Read historical cubic records as cubics. Keep the current cubic API available. A snapshot of a derived circle conveys no permission to edit its former sources.
+
+### From an image mark to a shared radius
+
+A useful consequence of this representation is that the engine can solve for a permitted dimension directly, even with other decisions active. Choose one free radius ρ. Keep frames, material coordinates, supports and response functions fixed. Assume all driving positions are affine in ρ. A point bound to a fixed guide along a fixed world line acts as a fixed position here. Write the base as F₀ + Δρ J_F. When only one circular boundary depends on ρ, J_F is its radial unit vector multiplied by its interpolation weight. For the shared cylinder J_F = q(v).
+
+Let Lᵢ read a retained point or section and Eᵢ extend its residual using the [simultaneous response](#reducing-the-first-simultaneous-system-to-direct-evaluation). For a Keep target Tᵢ, write Jᵢ for its dependence on ρ, zero for a fixed world target. A frozen Move displacement has zero derivative as a **residual**. Therefore
+
+    J_X = J_F + Σ_{i in Keep} Eᵢ (Jᵢ − Lᵢ J_F)
+    X(ρ₀ + Δρ) = X(ρ₀) + Δρ J_X
+
+This is a finite identity under the assumptions above. Evaluate a pair consisting of the position and its coefficient of Δρ through the same linear operations. No numerical perturbations or general solver are needed. At a fixed Keep point the two contributions cancel. At a Move point the base dependence survives. The answer can therefore identify why changing a radius will have no effect on a selected point.
+
+At the selected location let P = X(ρ₀) and j = J_X. For the [back-projected guide plane](#the-same-idea-in-a-view) with normal m and constant b,
+
+    Δρ = −(m·P + b) / (m·j)
+
+The denominator measures change per unit radius. Normalising j would lose that scale. The author supplies the correspondence and the permitted dimension. The engine supplies the direction, amount and effects on every dependent property.
+
+Use this first as a one-time proposal for the radius. The mark supplies the equation once. Adding a second point correction would change the meaning. If m·j vanishes, the plane condition is either already met or unreachable through this freedom. Check finite segment membership separately. Decline ill-conditioned results, nonpositive radii, invalid depths and failed protections. Re-evaluate the actual candidate, including side locks, projected discrepancy and any other dependencies. Visibility remains a separate question. A changing silhouette, frame or response basis falls outside this derivation.
+
+### Closure and the first implementation boundary
+
+Start with the existing interval domain. A full turn on a cut span has coincident endpoints and two distinct side references. Label that cut explicitly. A periodic surface identifies v = 0 and v = 1. The endpoint-preserving quadratic has opposite derivatives at the two ends and can introduce a crease across a welded seam.
+
+For a periodic point t and a distinct protected point s on the same station, take z = (v−s) mod 1 and a = (t−s) mod 1. Apply the [interval weight](#specify-the-freedom-once) to z with limits 0 and 1 and station a. The response is one at t and zero at s. Its first two derivatives agree across the cut at s. At the shared station the companion response is its complement. The combined displacement lies on the segment between the two residual vectors. This construction needs permission around the whole ring. Respect narrower grants by restricting the support.
+
+Before enabling periodic editing, separate the section selector from v = 0, replace zero-as-absent knot conventions and carry wrapped intervals through picks, proposals and persistence. Never infer periodic topology from endpoint coincidence alone.
