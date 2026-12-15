@@ -592,6 +592,18 @@ impl Creation {
     }
 }
 
+/// Select the observed value, its response, or its continuing meaning.
+#[derive(Clone, Copy, Debug)]
+pub enum Selection {
+    Position(f64),
+    Offset(f64),
+    SectionPosition,
+    SectionOffset,
+    Completion(f64),
+    PointDecision(f64),
+    SectionDecision,
+}
+
 /// An independent candidate. Dropping it leaves the session untouched.
 #[repr(C)]
 #[derive(Debug)]
@@ -816,6 +828,27 @@ impl Session {
         unsafe { output(|out| ffi::ax_release(&self.current, out)) }
     }
 
+    /// Re-evaluate one property of an alternative on the current accepted span.
+    pub fn adopt(
+        &self, alternative: &Proposal, section: Section, selection: Selection, replace: bool,
+    ) -> Result<Proposal, Error> {
+        let (property, v) = match selection {
+            Selection::Position(v) => (0, v),
+            Selection::Offset(v) => (1, v),
+            Selection::SectionPosition => (2, 0.0),
+            Selection::SectionOffset => (3, 0.0),
+            Selection::Completion(v) => (4, v),
+            Selection::PointDecision(v) => (5, v),
+            Selection::SectionDecision => (6, 0.0),
+        };
+        // SAFETY: The alternative and accepted span are immutable and disjoint from out.
+        unsafe {
+            output(|out| ffi::ax_adopt(
+                &self.current, alternative, section, v, property, replace as c_int, out,
+            ))
+        }
+    }
+
     /// Commit only if the proposal still belongs to the accepted state.
     /// Returns the new revision. Errors leave the session unchanged.
     pub fn accept(&mut self, proposal: Proposal) -> Result<u64, Error> {
@@ -847,6 +880,8 @@ pub enum Error {
     Outside,
     Bound,
     Incomplete,
+    Replace,
+    Dependency,
     Unknown(c_int),
 }
 
@@ -871,6 +906,8 @@ impl fmt::Display for Error {
             Self::Outside => "intersection beyond the finite guide",
             Self::Bound => "guide already bound",
             Self::Incomplete => "creation needs both oriented boundaries",
+            Self::Replace => "explicit replacement required",
+            Self::Dependency => "the selected relationship needs its original camera and guide",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -899,6 +936,8 @@ fn check(status: c_int) -> Result<(), Error> {
         16 => Error::Outside,
         17 => Error::Bound,
         18 => Error::Incomplete,
+        19 => Error::Replace,
+        20 => Error::Dependency,
         code => Error::Unknown(code),
     })
 }
@@ -1010,6 +1049,10 @@ mod ffi {
             span: *const Span, section: Section, v: f64, out: *mut Proposal,
         ) -> c_int;
         pub fn ax_release(span: *const Span, out: *mut Proposal) -> c_int;
+        pub fn ax_adopt(
+            span: *const Span, alternative: *const Proposal, section: Section, v: f64,
+            property: u32, replace: c_int, out: *mut Proposal,
+        ) -> c_int;
         pub fn ax_accept(span: *mut Span, proposal: *const Proposal) -> c_int;
     }
 }

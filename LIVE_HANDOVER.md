@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**15 December 2026 · M1.4 underway · Native build succeeded**
+**15 December 2026 · First M1.4 interaction implemented · Native build succeeded**
 
 ## Resume here
 
@@ -24,7 +24,9 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 **Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. C library and CLI compiled with warnings treated as errors. Rust source updated, toolchain unavailable. No tests created or run. Runtime behaviour and round trips remain unverified.
 
-**Next** — finish step 6 of the [work sequence](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Connect typed contributions to the CLI. Keep independent selection maps and let a model adopt one selected property of a preview, with a new proposal evaluated against the accepted source.
+**Next** — [step 7](IMPLEMENTATION_PLAN.md#first-implementation-tasks). Extend exact definitions where required, beginning with an analytic circular arc and its frame. Preserve its defining properties through observation and revision. The current span still requires corresponding cubic boundaries. Keep the distinction between an exact definition and an approximation explicit.
+
+**M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 
 **First integrated objective.** Supply the external image ID, dimensions, projection matrix and finite guide. Two inspection handles can express `align` with `holding` on one revision. `project` and `compare` show the geometric consequence under the fixed camera. After acceptance, revise either decision via `active`, correct the guide or change the correspondence with `rebind`. The user still supplies calibration, correspondence and permitted direction. The comparison is a wireframe with unknown visibility. The caller retains the original image.
 
@@ -156,5 +158,7 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **14 December 2026 · Live guide.** The retained world line and finite guide determine a projected position. Rebinding removes the previous response before deriving the new anchor. V6 retains the line and reads V1–V5. A projection condition can be replaced by a position or displacement snapshot. No inference of depth or visibility.
 
 **15 December 2026 · M1.4 identity and contributions.** A proposal has a transient state distinct from the revision it proposes. Handles expire even when accepting the observed preview. A [typed contribution](SPEC.md#unified-contributions) can combine boundaries, a side lock, reference, section and independent points. The existing document stores the accepted definition only. Native compilation succeeded, Rust and runtime remain unverified.
+
+**15 December 2026 · Selective acceptance.** The CLI keeps proposal-specific views and pick maps. A selection can transfer a position, displacement, cubic section, response rule or retained decision. Guide dependencies and wider permissions require explicit handling. Native library and CLI rebuilt with warnings as errors. No test cases or runs.
 
 **For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

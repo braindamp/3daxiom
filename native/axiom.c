@@ -32,6 +32,8 @@ int ax_restore(AxSpan *s) {
 const char *ax_error(int status) {
     switch (status) {
     case AX_OK:        return "ok";
+    case AX_REPLACE:   return "explicit replacement required for a retained decision or wider permission";
+    case AX_DEPENDENCY:return "the selected relationship needs its original camera and guide";
     case AX_INCOMPLETE: return "supply both oriented boundaries before realisation";
     case AX_INVALID:   return "invalid definition, mode or material coordinate";
     case AX_STALE:     return "source has changed; observe the current revision";
@@ -469,6 +471,22 @@ int ax_place(const AxSpan *s, AxSection ref, uint32_t mode, double v,
     return ax_place_with(s, ref, mode, v, target, left, right, origin, r, out);
 }
 
+static int install_point(AxSpan *next, AxPointDecision p) {
+    int status = validate_point(&p);
+    if (status != AX_OK) return status;
+    int i = find_point(next, p.u.station, p.v);
+    if (i < 0) {
+        i = next->points[0].mode ? 1 : 0;
+        if (next->points[i].mode) return AX_OCCUPIED;
+        if (i && earlier(&p, next->points)) {
+            next->points[1] = next->points[0];
+            i = 0;
+        }
+    }
+    next->points[i] = p;
+    return AX_OK;
+}
+
 /* Build both rows against the same source. Only validate the combined
    response after all requested replacements have been installed. */
 static int put_point(const AxSpan *s, AxSpan *next, const AxPlacement *x) {
@@ -479,24 +497,12 @@ static int put_point(const AxSpan *s, AxSpan *next, const AxPlacement *x) {
     if (u == 0 || u == 1 || v == 0 || v == 1) return AX_PROTECTED;
     if (!bounded(x->target)) return AX_NUMERIC;
     if (s->mode && s->region.station == u) return AX_OVERLAP;
-    int i = find_point(next, u, v);
-    if (i < 0) {
-        i = next->points[0].mode ? 1 : 0;
-        if (next->points[i].mode) return AX_OCCUPIED;
-    }
     AxPointDecision p = {
         .u={x->left, u, x->right}, .v=v, .origin=x->origin,
         .mode=x->mode, .response=x->response,
         .value=x->mode == AX_KEEP ? x->target : ax_sub(x->target, at(base(s, u), v))
     };
-    int status = validate_point(&p);
-    if (status != AX_OK) return status;
-    if (i == 1 && earlier(&p, next->points)) {
-        next->points[1] = next->points[0];
-        i = 0;
-    }
-    next->points[i] = p;
-    return AX_OK;
+    return install_point(next, p);
 }
 
 static int bind_guide(const AxSpan *s, AxSection ref, double v, AxPoint direction,
@@ -813,6 +819,79 @@ static int same_source(const AxSpan *a, const AxSpan *b) {
     }
     return a->mode == AX_NONE ||
            (same_region(a->region, b->region) && same_curve(&a->value, &b->value));
+}
+
+int ax_adopt(const AxSpan *s, const AxProposal *alt, AxSection ref,
+             double v, uint32_t property, int replace, AxProposal *out) {
+    if (!s || !alt || !out || out == alt || property > AX_SECTION_DECISION ||
+        (replace != 0 && replace != 1)) return AX_INVALID;
+    const AxSpan *from = &alt->after;
+    if (!s->id || !same_source(s, &alt->before) || !ax_is_preview(from) ||
+        from->id != s->id || from->revision != s->revision+1) return AX_STALE;
+    int status = resolve(from, ref);
+    if (status != AX_OK) return status;
+    double u = ref.u;
+    if (u == 0 || u == 1) return AX_PROTECTED;
+    AxSpan next = *s;
+    AxSection current = {s->id, s->revision, u, s->state};
+    if (property == AX_SECTION_POSITION || property == AX_SECTION_OFFSET ||
+        property == AX_SECTION_DECISION) {
+        if (s->mode && s->region.station != u) return AX_OCCUPIED;
+        if (s->mode && !replace) return AX_REPLACE;
+        int named = from->mode && from->region.station == u;
+        if (property == AX_SECTION_DECISION) {
+            if (!named) return AX_INVALID;
+            next.region = from->region;
+            next.mode = from->mode;
+            next.value = from->value;
+        } else {
+            AxCurve curve;
+            status = ax_read(from, ref, &curve);
+            if (status != AX_OK) return status;
+            if (!s->mode) next.region = named ? from->region : (AxRegion){0, u, 1};
+            next.mode = property == AX_SECTION_POSITION ? AX_KEEP : AX_MOVE;
+            if (next.mode == AX_KEEP) next.value = curve;
+            else next.value = named ? displacement(from) : difference(curve, base(from, u));
+        }
+        return propose(s, next, out);
+    }
+    if (!unit(v)) return AX_INVALID;
+    if (v == 0 || v == 1) return AX_PROTECTED;
+    int i = find_point(from, u, v), j = find_point(s, u, v);
+    const AxPointDecision *p = i < 0 ? NULL : from->points+i;
+    if (property == AX_POINT_RULE) {
+        if (!p || j < 0) return AX_INVALID;
+        const AxPointDecision *prior = s->points+j;
+        if (!replace && (p->u.left < prior->u.left || p->u.right > prior->u.right ||
+                         p->response.left < prior->response.left ||
+                         p->response.right > prior->response.right)) return AX_REPLACE;
+        return ax_complete_at(s, current, v, p->u.left, p->u.right, p->response, out);
+    }
+    if (j >= 0 && !replace) return AX_REPLACE;
+    if (s->mode && s->region.station == u) return AX_OVERLAP;
+    AxPointDecision decision;
+    if (property == AX_POINT_DECISION) {
+        if (!p) return AX_INVALID;
+        if (p->mode == AX_ON_GUIDE && !same_reference(&s->reference, &from->reference))
+            return AX_DEPENDENCY;
+        decision = *p;
+    } else {
+        /* Transfer a sampled value, preserving existing permissions. An
+           offset is measured in the SOURCE preview, before recompletion. */
+        const AxPointDecision *policy = j >= 0 ? s->points+j : p;
+        AxPoint value;
+        status = ax_point(from, u, v, &value);
+        if (status != AX_OK) return status;
+        if (property == AX_OFFSET)
+            value = p ? residual(from, p) : ax_sub(value, at(base(from, u), v));
+        decision = (AxPointDecision){
+            .u=policy ? policy->u : (AxRegion){0, u, 1}, .v=v, .value=value,
+            .origin={0, AX_SNAPSHOT}, .mode=property == AX_POSITION ? AX_KEEP : AX_MOVE,
+            .response=policy ? policy->response : (AxResponse){0, 1, AX_EQUAL_INNER}
+        };
+    }
+    status = install_point(&next, decision);
+    return status == AX_OK ? propose(s, next, out) : status;
 }
 
 int ax_accept(AxSpan *s, const AxProposal *proposal) {

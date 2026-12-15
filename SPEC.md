@@ -76,6 +76,25 @@ The geometric operation declines a parallel direction, an underdetermined inters
 
 Keep and Move goals supply absolute positions. Compute Move offsets against the contributed base. An explicit guide goal supplies a world anchor and direction. Validate the joint result before offering a proposal. This permits simultaneous replacement of a boundary and a locked section that would disagree in an intermediate state. Rust exposes `Contribution::new`, `Contribution::create`, `Session::contribution` and `Session::contribute`. Proposals and partial contributions are transient.
 
+### CLI draft
+
+`begin ID [locked|free]` starts a new design. On an existing span, `begin` binds a draft to the current accepted state. Supply `boundaries A B`, `camera`, `guide`, `at-section keep|move U CURVE [LEFT RIGHT]`, `at keep|move U V X Y Z [LEFT RIGHT] [local V0 V1] [from KIND ID]` or `hold HANDLE` as needed. For a live guide use `at guide U V X Y Z DX DY DZ` with optional support. XYZ is the world anchor. Point goals each occupy a slot. `omit INDEX` removes a draft point by entry order and `omit section` removes the draft section. These leave accepted decisions intact. `offer` creates one alternative. An unsuccessful offer keeps the draft open. `cancel` abandons the draft.
+
+### Alternatives and selective acceptance
+
+Each proposal receives a short session ID. `alternatives` lists IDs with the current choice first. `use ID` selects the proposal for `preview`, `compare` and comparison against an accepted point. `inspect ID` followed by `info`, `point`, `section`, `active`, `sample` or `pick` addresses a specific alternative. PNG renders retain their camera and pick map. `pick X Y [VIEW]` defaults to the latest view of that state. Pixel picks remain approximate. `active` retrieves exact decisions.
+
+`adopt HANDLE PROPERTY [replace]` selects one property from a live alternative of an existing design. C exposes `ax_adopt` and Rust exposes `Proposal::observe` and `Session::adopt`. The output is a fresh proposal against the accepted definition. The source alternative remains available. All other accepted decisions continue to apply.
+
+| Property | Meaning |
+|---|---|
+| `position` or `offset` | Keep the observed world point or retain its offset from the preview base. Point snapshots use source 0 because the transient preview is not archived. Existing support takes precedence, then the selected point’s support, then the full cubic response. |
+| `section` or `section-offset` | Take an exact cubic or its displacement from the preview base. Piecewise sections can decline conversion. |
+| `rule` | Transfer support and completion to the same retained point, preserving its value and origin. Wider permission requires `replace`. |
+| `decision` | Transfer a retained point or whole section including its lifetime and permissions. A live guide needs the same calibration and mark on the accepted span. |
+
+Replacing an existing target requires `replace`. `accept ID` commits one alternative, expires the other choices and invalidates earlier handles. `discard ID` drops only that choice. With one proposal, the ID is optional. Before first acceptance, creation alternatives can be inspected and accepted as wholes. Partial adoption needs an accepted base.
+
 ## Ownership and failure
 
 The accepted span is a value. An edit creates a proposal holding its source and candidate. Only acceptance replaces the source. It requires the same identity, revision and source definition, and advances the revision once. Rendering or exporting leaves the definition unchanged. Transient selections expire on revision changes. A client may explicitly observe the same station again.

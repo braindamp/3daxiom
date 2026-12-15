@@ -12,17 +12,32 @@
 
 enum { CURVES = 256, HANDLES = 256, MAX_ARGS = 16 };
 typedef struct { char name[64]; AxCurve curve; } Named;
-typedef struct { AxSection section; int has_v; double v; } Observation;
+typedef struct { AxSection section; int has_v; double v; uint64_t view; } Observation;
 typedef struct { unsigned size; double az, el; } Camera;
+typedef struct Shot {
+    uint64_t id;
+    Camera camera;
+    AxView *map;
+    struct Shot *next;
+} Shot;
+typedef struct Choice {
+    uint64_t id;
+    AxProposal proposal;
+    Shot *views;
+    struct Choice *next;
+} Choice;
 typedef struct {
     Named curves[CURVES];
     unsigned count;
     Observation observations[HANDLES];
     uint64_t serial;
     AxSpan span;
-    AxProposal proposal;
-    int pending;
-    AxView *view;
+    AxProposal proposal; /* staging only, never the source of a selection */
+    AxContribution draft;
+    int draft_guide;
+    Choice *choices;
+    uint64_t proposals, renders;
+    Shot *views;
     Camera camera;
 } Session;
 
@@ -32,12 +47,18 @@ static const char help[] =
     " | keep|move HANDLE CURVE [LEFT RIGHT] | keep|move HANDLE X Y Z [LEFT RIGHT]"
     " | active [1|2|section] | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [local V0 V1] [from KIND ID] [holding HANDLE]"
     " | complete HANDLE [LEFT RIGHT] cubic|local V0 V1 | sample HANDLE V"
-    " | boundaries A B | release [HANDLE] | preview FILE.png | accept | discard | info"
-    " | view FILE.png [SIZE AZ EL] | pick X Y | obj FILE [STEPS]"
+    " | boundaries A B | release [HANDLE] | preview FILE.png [SIZE AZ EL] | info"
+    " | view FILE.png [SIZE AZ EL] | obj FILE [STEPS]"
     " | camera IMAGE W H Qx12 | guide ID X0 Y0 X1 Y1 | project HANDLE"
     " | align HANDLE DX DY DZ [LEFT RIGHT] [local V0 V1] [holding HANDLE]"
     " | rebind HANDLE [DX DY DZ] [LEFT RIGHT] [local V0 V1]"
     " | compare FILE.svg [SOURCE.png]"
+    " | begin [ID [locked|free]] | at keep|move U V X Y Z [LEFT RIGHT] [local V0 V1]"
+    " | at guide U V X Y Z DX DY DZ [LEFT RIGHT] [local V0 V1]"
+    " | at-section keep|move U CURVE [LEFT RIGHT] | hold HANDLE | omit INDEX|section | offer | cancel"
+    " | alternatives | use ID | inspect ID point|section|active|pick|sample ..."
+    " | adopt HANDLE position|offset|section|section-offset|rule|decision [replace]"
+    " | accept [ID] | discard [ID] | pick X Y [VIEW]"
     " | save FILE | load FILE | help | quit";
 
 /* Stable first token for clients, followed by the core's explanation. */
@@ -50,10 +71,11 @@ static const char *core_error(int status)
         [AX_AMBIGUOUS] = "ambiguous", [AX_REDUNDANT] = "redundant", [AX_CONFLICT] = "conflict",
         [AX_NO_CAMERA] = "no_camera", [AX_BEHIND] = "behind", [AX_NO_GUIDE] = "no_guide",
         [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound",
-        [AX_INCOMPLETE] = "incomplete"
+        [AX_INCOMPLETE] = "incomplete", [AX_REPLACE] = "replace",
+        [AX_DEPENDENCY] = "dependency"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_INCOMPLETE) return "geometry_error";
+    if (status <= AX_OK || status > AX_DEPENDENCY) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -108,6 +130,31 @@ static const Observation *lookup(const Session *s, const char *token)
     return &s->observations[(id - 1) % HANDLES];
 }
 
+static Choice *by_state(const Session *s, uint64_t state)
+{
+    for (Choice *c = s->choices; c; c = c->next)
+        if (c->proposal.after.state == state) return c;
+    return NULL;
+}
+
+static void clear_views(Shot *shot)
+{
+    while (shot) {
+        Shot *next = shot->next;
+        ax_free_view(shot->map);
+        free(shot);
+        shot = next;
+    }
+}
+
+static void drop_choice(Choice **link)
+{
+    Choice *c = *link;
+    *link = c->next;
+    clear_views(c->views);
+    free(c);
+}
+
 static const char *define(Session *s, int n, char **a)
 {
     int snapshot = !strcmp(a[0], "snapshot"), line = !strcmp(a[0], "line");
@@ -142,7 +189,7 @@ static const char *define(Session *s, int n, char **a)
 
 static const char *start(Session *s, int n, char **a)
 {
-    if (s->span.id) return "span_exists";
+    if (s->span.id || s->choices) return "span_exists";
     AxSpan span;
     if (!strcmp(a[0], "load")) {
         if (n != 2) return "syntax";
@@ -239,62 +286,73 @@ static void describe(const AxSpan *s)
     for (unsigned i = 0; i < AX_POINTS && s->points[i].mode; ++i) describe_point(s, i);
 }
 
-static const char *observe(Session *s, int n, char **a)
+static const char *observe(Session *s, Choice *choice, int n, char **a)
 {
+    const AxSpan *span = choice ? &choice->proposal.after : &s->span;
+    Shot *shot = choice ? choice->views : s->views;
     int pick = !strcmp(a[0], "pick"), point = strcmp(a[0], "section") != 0;
     int active = !strcmp(a[0], "active");
-    if (active ? n > 2 : n != (point ? 3 : 2)) return "syntax";
+    if (active ? n > 2 : !(pick && n == 4) && n != (point ? 3 : 2)) return "syntax";
     if (s->serial == UINT64_MAX) return "handle_limit";
     double u, v = 0;
     if (active) {
-        if (n == 1 && (s->span.points[1].mode || (s->span.mode && s->span.points[0].mode)))
+        if (n == 1 && (span->points[1].mode || (span->mode && span->points[0].mode)))
             return core_error(AX_AMBIGUOUS);
-        point = n == 1 ? !s->span.mode : strcmp(a[1], "section") != 0;
+        point = n == 1 ? !span->mode : strcmp(a[1], "section") != 0;
         if (point) {
             unsigned index = 1;
             if (n == 2 && !bounded(a[1], 1, AX_POINTS, &index)) return "syntax";
-            const AxPointDecision *p = &s->span.points[index-1];
+            const AxPointDecision *p = &span->points[index-1];
             if (!p->mode) return "no_decision";
             u = p->u.station;
             v = p->v;
         } else {
-            if (!s->span.mode) return "no_decision";
-            u = s->span.region.station;
+            if (!span->mode) return "no_decision";
+            u = span->region.station;
         }
     } else if (!strcmp(a[0], "sample")) {
         const Observation *h = lookup(s, a[1]);
         if (!h) return "unknown_handle";
-        if (h->section.revision != s->span.revision) return core_error(AX_STALE);
+        if (h->section.state != span->state) return core_error(AX_STALE);
         if (!number(a[2], &v)) return "invalid_parameter";
         u = h->section.u;
     } else if (pick) {
         unsigned x, y;
-        if (!s->view) return "view_required";
-        if (!bounded(a[1], 0, s->camera.size - 1, &x) ||
-            !bounded(a[2], 0, s->camera.size - 1, &y)) return "invalid_pixel";
-        if (!ax_pick(s->view, x, y, &u, &v)) return "miss";
+        if (n == 4) {
+            uint64_t id;
+            if (!integer(a[3], &id)) return "invalid_view";
+            while (shot && shot->id != id) shot = shot->next;
+        }
+        if (!shot) return "view_required";
+        if (!bounded(a[1], 0, shot->camera.size - 1, &x) ||
+            !bounded(a[2], 0, shot->camera.size - 1, &y)) return "invalid_pixel";
+        if (!ax_pick(shot->map, x, y, &u, &v)) return "miss";
     } else if (!number(a[1], &u) || (point && !number(a[2], &v))) {
         return "invalid_parameter";
     }
     AxSection section;
-    int rc = ax_observe(&s->span, u, &section);
+    int rc = ax_observe(span, u, &section);
     if (rc != AX_OK) return core_error(rc);
     AxPoint p;
     AxProfile profile;
-    rc = point ? ax_point(&s->span, u, v, &p) : ax_profile(&s->span, section, &profile);
+    rc = point ? ax_point(span, u, v, &p) : ax_profile(span, section, &profile);
     if (rc != AX_OK) return core_error(rc);
 
-    s->observations[s->serial % HANDLES] = (Observation){section, point, v};
+    s->observations[s->serial % HANDLES] = (Observation){section, point, v, pick ? shot->id : 0};
     ++s->serial;
     printf("ok %s @%" PRIu64 " u %.17g", a[0], s->serial, u);
+    if (choice) printf(" proposal %" PRIu64, choice->id);
+    if (pick) printf(" view %" PRIu64, shot->id);
     if (point) {
         printf(" v %.17g%s xyz", v, pick ? " approximate" : "");
         print_point(p);
-        if (pick) {
+        if (pick && choice) {
+            printf(" select via adopt");
+        } else if (pick) {
             if (u == 0 || u == 1 || v == 0 || v == 1) printf(" control protected");
-            else if (retained(&s->span, u, v)) printf(" control current");
-            else if (s->span.mode && u == s->span.region.station) printf(" control section");
-            else if (s->span.points[1].mode) printf(" control occupied use active");
+            else if (retained(span, u, v)) printf(" control current");
+            else if (span->mode && u == span->region.station) printf(" control section");
+            else if (span->points[1].mode) printf(" control occupied use active");
             else printf(" control available");
         }
     } else {
@@ -317,14 +375,14 @@ static const char *place(Session *s, int n, char **a)
     const Observation *h = lookup(s, a[1]);
     if (!h) return "unknown_handle";
     if (!h->has_v) return "point_handle_required";
-    if (h->section.revision != s->span.revision) return core_error(AX_STALE);
+    if (h->section.state != s->span.state) return core_error(AX_STALE);
     uint32_t mode = !strcmp(a[0], "keep-point") ? AX_KEEP : AX_MOVE;
     const Observation *hold = NULL;
     if (n >= 4 && !strcmp(a[n-2], "holding")) {
         hold = lookup(s, a[n-1]);
         if (!hold) return "unknown_handle";
         if (!hold->has_v) return "point_handle_required";
-        if (hold->section.revision != s->span.revision) return core_error(AX_STALE);
+        if (hold->section.state != s->span.state) return core_error(AX_STALE);
         n -= 2;
     }
     AxOrigin origin = {0};
@@ -445,14 +503,15 @@ static const char *target(Session *s, int n, char **a)
 
 static const char *calibrate(Session *s, int n, char **a)
 {
-    AxReference r = s->span.reference;
+    AxReference r = s->draft.id && (s->draft.reference.image || s->draft_guide) ?
+                    s->draft.reference : s->span.reference;
     if (!strcmp(a[0], "camera")) {
         uint64_t image, w, h;
         if (n != 16 || !integer(a[1], &image) || !image ||
             !integer(a[2], &w) || !w || w > UINT32_MAX ||
             !integer(a[3], &h) || !h || h > UINT32_MAX) return "invalid_camera";
-        if (r.image != image) r = (AxReference){0};
-        else if (r.width != w || r.height != h) return "image_size_changed";
+        if (r.image == image && (r.width != w || r.height != h)) return "image_size_changed";
+        if (r.image != image && !s->draft_guide) r = (AxReference){0};
         r.image = image;
         r.width = (uint32_t)w;
         r.height = (uint32_t)h;
@@ -462,6 +521,11 @@ static const char *calibrate(Session *s, int n, char **a)
         if (n != 6 || !integer(a[1], &r.guide) || !r.guide ||
             !number(a[2], &r.x0) || !number(a[3], &r.y0) ||
             !number(a[4], &r.x1) || !number(a[5], &r.y1)) return "invalid_guide";
+    }
+    if (s->draft.id) {
+        if (!strcmp(a[0], "guide")) s->draft_guide = 1;
+        s->draft.reference = r;
+        return NULL;
     }
     int rc = ax_reference(&s->span, r, &s->proposal);
     return rc == AX_OK ? NULL : core_error(rc);
@@ -473,18 +537,23 @@ static const char *project(const Session *s, int n, char **a)
     const Observation *h = lookup(s, a[1]);
     if (!h) return "unknown_handle";
     if (!h->has_v) return "point_handle_required";
-    if (h->section.revision != s->span.revision) return core_error(AX_STALE);
-    const AxSpan *next = s->pending ? &s->proposal.after : &s->span;
+    Choice *choice = s->choices;
+    if (h->section.state != s->span.state) {
+        choice = by_state(s, h->section.state);
+        if (!choice) return core_error(AX_STALE);
+    }
+    const AxSpan *next = choice ? &choice->proposal.after : &s->span;
     const AxReference *r = &next->reference;
     AxPixel pixels[2];
-    for (int i = 0; i <= s->pending; ++i) {
+    for (int i = 0; i <= (s->choices != NULL); ++i) {
         AxPoint p;
         int rc = ax_point(i ? next : &s->span, h->section.u, h->v, &p);
         if (rc == AX_OK) rc = ax_project(r, p, pixels+i);
         if (rc != AX_OK) return core_error(rc);
     }
     printf("ok project %s image %" PRIu64, a[1], r->image);
-    for (int i = 0; i <= s->pending; ++i) {
+    if (choice) printf(" proposal %" PRIu64, choice->id);
+    for (int i = 0; i <= (s->choices != NULL); ++i) {
         AxPixel p = pixels[i];
         printf(" %s %.17g %.17g depth %.17g", i ? "proposed" : "accepted", p.x, p.y, p.depth);
         if (r->guide) {
@@ -499,9 +568,178 @@ static const char *project(const Session *s, int n, char **a)
     return NULL;
 }
 
+static const char *publish(Session *s, const char *action)
+{
+    if (s->proposals == UINT64_MAX) return "proposal_limit";
+    Choice *c = malloc(sizeof *c);
+    if (!c) return "allocation_failed";
+    *c = (Choice){++s->proposals, s->proposal, NULL, s->choices};
+    s->choices = c;
+    const AxSpan *next = &c->proposal.after;
+    printf("ok pending %s revision %" PRIu64 " proposal %" PRIu64,
+           action, next->revision, c->id);
+    AxExtent box;
+    if (ax_affected(&c->proposal, &box))
+        printf(" affected %.17g %.17g affected_v %.17g %.17g",
+               box.left, box.right, box.low, box.high);
+    else printf(" affected none");
+    describe(next);
+    putchar('\n');
+    return NULL;
+}
+
+static const char *draft_point(Session *s, int n, char **a)
+{
+    AxContribution *c = &s->draft;
+    AxPointGoal g = {.u={0,0,1}, .response={0,1,AX_EQUAL_INNER}};
+    if (!strcmp(a[0], "hold")) {
+        if (n != 2) return "syntax";
+        const Observation *h = lookup(s, a[1]);
+        if (!h || !h->has_v) return "point_handle_required";
+        if (h->section.state != s->span.state) return core_error(AX_STALE);
+        g.u.station = h->section.u;
+        g.v = h->v;
+        g.mode = AX_KEEP;
+        g.origin = (AxOrigin){s->span.revision, AX_SNAPSHOT};
+        int rc = ax_point(&s->span, g.u.station, g.v, &g.target);
+        if (rc != AX_OK) return core_error(rc);
+    } else {
+        if (n < 7 || !number(a[2], &g.u.station) || !number(a[3], &g.v) ||
+            !xyz(a+4, &g.target)) return "syntax";
+        if (!strcmp(a[1], "keep")) g.mode = AX_KEEP;
+        else if (!strcmp(a[1], "move")) g.mode = AX_MOVE;
+        else if (!strcmp(a[1], "guide")) {
+            if (n < 10 || !xyz(a+7, &g.direction)) return "invalid_direction";
+            g.mode = AX_ON_GUIDE;
+        } else return "syntax";
+    }
+    const AxPointDecision *prior = retained(&s->span, g.u.station, g.v);
+    if (prior) {
+        g.u = prior->u;
+        g.response = prior->response;
+    }
+    if (n != 2) {
+        int base = g.mode == AX_ON_GUIDE ? 10 : 7;
+        if (n >= base+3 && !strcmp(a[n-3], "from") && g.mode != AX_ON_GUIDE) {
+            while (g.origin.kind <= AX_ASSUMPTION && strcmp(a[n-2], origins[g.origin.kind]))
+                ++g.origin.kind;
+            if (g.origin.kind > AX_ASSUMPTION || !integer(a[n-1], &g.origin.source))
+                return "invalid_origin";
+            n -= 3;
+        }
+        if (n >= base+3 && !strcmp(a[n-3], "local")) {
+            if (!number(a[n-2], &g.response.left) || !number(a[n-1], &g.response.right))
+                return "invalid_support";
+            g.response.rule = AX_LOCAL;
+            n -= 3;
+        }
+        if (n == base+2) {
+            if (!number(a[base], &g.u.left) || !number(a[base+1], &g.u.right))
+                return "invalid_support";
+        } else if (n != base) return "syntax";
+    }
+    if (c->count == AX_POINTS) return core_error(AX_OCCUPIED);
+    c->points[c->count++] = g;
+    return NULL;
+}
+
+/* Accumulate facts without building intermediate geometry. A failed
+   offer leaves the draft available for correction. */
+static const char *contribute(Session *s, int n, char **a)
+{
+    AxContribution *c = &s->draft;
+    const char *cmd = a[0];
+    if (!strcmp(cmd, "begin")) {
+        if (c->id) return "draft_exists";
+        if (s->span.id) {
+            if (n != 1) return "syntax";
+            c->id = s->span.id;
+            c->source_state = s->span.state;
+        } else {
+            uint64_t id;
+            if ((n != 2 && n != 3) || !integer(a[1], &id) || !id) return "invalid_id";
+            if (n == 3 && strcmp(a[2], "free") && strcmp(a[2], "locked")) return "syntax";
+            c->id = id;
+            c->lock_sides = n == 3 && !strcmp(a[2], "locked");
+        }
+    } else if (!strcmp(cmd, "cancel")) {
+        if (n != 1) return "syntax";
+        *c = (AxContribution){0};
+        s->draft_guide = 0;
+        puts("ok cancelled");
+        return NULL;
+    } else if (!strcmp(cmd, "offer")) {
+        if (n != 1) return "syntax";
+        int rc = ax_contribute(s->span.id ? &s->span : NULL, c, &s->proposal);
+        if (rc != AX_OK) return core_error(rc);
+        const char *error = publish(s, "contribution");
+        if (!error) {
+            *c = (AxContribution){0};
+            s->draft_guide = 0;
+        }
+        return error;
+    } else if (!strcmp(cmd, "boundaries")) {
+        if (n != 3) return "syntax";
+        const AxCurve *p = curve(s, a[1]), *q = curve(s, a[2]);
+        if (!p || !q) return "unknown_curve";
+        c->a = *p;
+        c->b = *q;
+        c->boundaries = 1;
+    } else if (!strcmp(cmd, "camera") || !strcmp(cmd, "guide")) {
+        const char *error = calibrate(s, n, a);
+        if (error) return error;
+    } else if (!strcmp(cmd, "at-section")) {
+        if (n != 4 && n != 6) return "syntax";
+        const AxCurve *p = curve(s, a[3]);
+        if (!p) return "unknown_curve";
+        AxRegion r = s->span.mode ? s->span.region : (AxRegion){0,0,1};
+        if (!number(a[2], &r.station) || (n == 6 &&
+            (!number(a[4], &r.left) || !number(a[5], &r.right)))) return "invalid_support";
+        if (!strcmp(a[1], "keep")) c->mode = AX_KEEP;
+        else if (!strcmp(a[1], "move")) c->mode = AX_MOVE;
+        else return "syntax";
+        c->section = r;
+        c->target = *p;
+    } else if (!strcmp(cmd, "at") || !strcmp(cmd, "hold")) {
+        const char *error = draft_point(s, n, a);
+        if (error) return error;
+    } else if (!strcmp(cmd, "omit")) {
+        unsigned index;
+        if (n != 2) return "syntax";
+        if (!strcmp(a[1], "section")) c->mode = AX_NONE;
+        else if (bounded(a[1], 1, c->count, &index)) {
+            if (index < c->count) c->points[index-1] = c->points[index];
+            --c->count;
+        } else return "unknown_goal";
+    } else return "draft_open";
+    printf("ok draft id %" PRIu64 " boundaries %u section %u points %u\n",
+           c->id, c->boundaries, c->mode != AX_NONE, c->count);
+    return NULL;
+}
+
+static const char *adopt(Session *s, int n, char **a)
+{
+    if (n != 3 && !(n == 4 && !strcmp(a[3], "replace"))) return "syntax";
+    const Observation *h = lookup(s, a[1]);
+    if (!h) return "unknown_handle";
+    Choice *c = by_state(s, h->section.state);
+    if (!c) return "live_preview_handle_required";
+    uint32_t what;
+    if (!strcmp(a[2], "position")) what = AX_POSITION;
+    else if (!strcmp(a[2], "offset")) what = AX_OFFSET;
+    else if (!strcmp(a[2], "section")) what = AX_SECTION_POSITION;
+    else if (!strcmp(a[2], "section-offset")) what = AX_SECTION_OFFSET;
+    else if (!strcmp(a[2], "rule")) what = AX_POINT_RULE;
+    else if (!strcmp(a[2], "decision")) what = h->has_v ? AX_POINT_DECISION : AX_SECTION_DECISION;
+    else return "syntax";
+    if (!h->has_v && (what == AX_POSITION || what == AX_OFFSET || what == AX_POINT_RULE))
+        return "point_handle_required";
+    int rc = ax_adopt(&s->span, &c->proposal, h->section, h->v, what, n == 4, &s->proposal);
+    return rc == AX_OK ? publish(s, "adopt") : core_error(rc);
+}
+
 static const char *propose(Session *s, int n, char **a)
 {
-    if (s->pending) return "pending";
     int boundaries = !strcmp(a[0], "boundaries");
     if (!strcmp(a[0], "camera") || !strcmp(a[0], "guide")) {
         const char *error = calibrate(s, n, a);
@@ -529,31 +767,34 @@ static const char *propose(Session *s, int n, char **a)
         const char *error = point ? place(s, n, a) : target(s, n, a);
         if (error) return error;
     }
-    s->pending = 1;
-    const AxSpan *next = &s->proposal.after;
-    AxExtent box;
-    printf("ok pending %s revision %" PRIu64, a[0], next->revision);
-    if (ax_affected(&s->proposal, &box))
-        printf(" affected %.17g %.17g affected_v %.17g %.17g",
-               box.left, box.right, box.low, box.high);
-    else printf(" affected none");
-    describe(next);
-    putchar('\n');
-    return NULL;
+    return publish(s, a[0]);
 }
 
 static const char *decide(Session *s, int n, char **a)
 {
-    if (n != 1) return "syntax";
-    if (!s->pending) return "no_proposal";
+    if (n > 2) return "syntax";
+    Choice **link = &s->choices;
+    if (!*link) return "no_proposal";
+    if (n == 2) {
+        uint64_t id;
+        if (!integer(a[1], &id)) return "invalid_proposal";
+        while (*link && (*link)->id != id) link = &(*link)->next;
+        if (!*link) return "unknown_proposal";
+    } else if ((*link)->next) return core_error(AX_AMBIGUOUS);
+    Choice *c = *link;
+    uint64_t id = c->id;
     if (!strcmp(a[0], "accept")) {
-        int rc = ax_accept(&s->span, &s->proposal);
+        int rc = ax_accept(&s->span, &c->proposal);
         if (rc != AX_OK) return core_error(rc);
-        if (s->view) ax_free_view(s->view);
-        s->view = NULL;
-    }
-    s->pending = 0;
-    printf("ok %s revision %" PRIu64 "\n", a[0], s->span.revision);
+        clear_views(s->views);
+        s->views = NULL;
+        while (s->choices) drop_choice(&s->choices);
+    } else if (!strcmp(a[0], "use")) {
+        *link = c->next;
+        c->next = s->choices;
+        s->choices = c;
+    } else drop_choice(link);
+    printf("ok %s revision %" PRIu64 " proposal %" PRIu64 "\n", a[0], s->span.revision, id);
     return NULL;
 }
 
@@ -563,13 +804,14 @@ static const char *output(Session *s, int n, char **a)
     int obj = !strcmp(a[0], "obj"), compare = !strcmp(a[0], "compare");
     Camera cam = s->camera;
     unsigned steps = 64;
-    if (view && n == 5) {
+    if ((view || preview) && n == 5) {
         if (!bounded(a[2], 128, 2048, &cam.size) ||
             !number(a[3], &cam.az) || !number(a[4], &cam.el)) return "invalid_camera";
     } else if (obj && n == 3) {
         if (!bounded(a[2], 2, 512, &steps)) return "invalid_steps";
     } else if (n != 2 && !(compare && n == 3)) return "syntax";
-    if (preview && !s->pending) return "no_proposal";
+    if (preview && !s->choices) return "no_proposal";
+    if ((view || preview) && s->renders == UINT64_MAX) return "view_limit";
 
     FILE *f = fopen(a[1], "wbx");
     if (!f) return errno == EEXIST ? "file_exists" : "create_failed";
@@ -578,10 +820,10 @@ static const char *output(Session *s, int n, char **a)
     if (compare) {
         FILE *source = n == 3 ? fopen(a[2], "rb") : NULL;
         ok = (n != 3 || source) && ax_compare(f, &s->span,
-             s->pending ? &s->proposal.after : NULL, source);
+             s->choices ? &s->choices->proposal.after : NULL, source);
         if (source && fclose(source) != 0) ok = 0;
     } else if (view || preview) {
-        const AxSpan *span = preview ? &s->proposal.after : &s->span;
+        const AxSpan *span = preview ? &s->choices->proposal.after : &s->span;
         image = ax_render(span, cam.size, cam.az, cam.el);
         ok = image && ax_write_png(image, f);
     } else {
@@ -594,21 +836,31 @@ static const char *output(Session *s, int n, char **a)
         if (image) ax_free_view(image);
         return "write_failed";
     }
-    /* A preview or failed write must never change the accepted pick map. */
-    if (view) {
-        if (s->view) ax_free_view(s->view);
-        s->view = image;
-        s->camera = cam;
-    } else if (preview) ax_free_view(image);
-    if (compare) {
-        printf("ok compare accepted %" PRIu64, s->span.revision);
-        if (s->pending) printf(" proposed %" PRIu64, s->proposal.after.revision);
-        puts(" visibility unknown");
-        return NULL;
+    if (view || preview) {
+        Shot *shot = malloc(sizeof *shot);
+        if (!shot) {
+            ax_free_view(image);
+            remove(a[1]);
+            return "allocation_failed";
+        }
+        Shot **list = view ? &s->views : &s->choices->views;
+        *shot = (Shot){++s->renders, cam, image, *list};
+        *list = shot;
+        if (view) s->camera = cam;
     }
-    printf("ok %s revision %" PRIu64 "\n", a[0],
-           preview ? s->proposal.after.revision : s->span.revision);
+    printf("ok %s revision %" PRIu64, a[0],
+           preview ? s->choices->proposal.after.revision : s->span.revision);
+    if (view || preview) printf(" view %" PRIu64, s->renders);
+    if ((preview || compare) && s->choices) printf(" proposal %" PRIu64, s->choices->id);
+    if (compare) printf(" visibility unknown");
+    putchar('\n');
     return NULL;
+}
+
+static int inspection(const char *cmd)
+{
+    return !strcmp(cmd, "section") || !strcmp(cmd, "point") || !strcmp(cmd, "pick") ||
+           !strcmp(cmd, "sample") || !strcmp(cmd, "active");
 }
 
 static const char *command(Session *s, int n, char **a)
@@ -621,11 +873,36 @@ static const char *command(Session *s, int n, char **a)
     }
     if (!strcmp(cmd, "line") || !strcmp(cmd, "cubic") || !strcmp(cmd, "snapshot"))
         return define(s, n, a);
+    if (!strcmp(cmd, "begin") || s->draft.id) return contribute(s, n, a);
     if (!strcmp(cmd, "span") || !strcmp(cmd, "load")) return start(s, n, a);
+    if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard") || !strcmp(cmd, "use"))
+        return decide(s, n, a);
+    if (!strcmp(cmd, "preview")) return output(s, n, a);
+    if (!strcmp(cmd, "alternatives")) {
+        if (n != 1) return "syntax";
+        printf("ok alternatives");
+        for (Choice *c = s->choices; c; c = c->next) printf(" %" PRIu64, c->id);
+        putchar('\n');
+        return NULL;
+    }
+    if (!strcmp(cmd, "inspect")) {
+        uint64_t id;
+        if (n < 3 || !integer(a[1], &id)) return "syntax";
+        Choice *c = s->choices;
+        while (c && c->id != id) c = c->next;
+        if (!c) return "unknown_proposal";
+        if (!strcmp(a[2], "info") && n == 3) {
+            printf("ok proposal %" PRIu64, id);
+            describe(&c->proposal.after);
+            putchar('\n');
+            return NULL;
+        }
+        if (!inspection(a[2])) return "inspection_required";
+        return observe(s, c, n-2, a+2);
+    }
     if (!s->span.id) return "span_required";
-    if (!strcmp(cmd, "section") || !strcmp(cmd, "point") || !strcmp(cmd, "pick") ||
-        !strcmp(cmd, "sample") || !strcmp(cmd, "active"))
-        return observe(s, n, a);
+    if (inspection(cmd)) return observe(s, NULL, n, a);
+    if (!strcmp(cmd, "adopt")) return adopt(s, n, a);
     if (!strcmp(cmd, "project")) return project(s, n, a);
     if (!strcmp(cmd, "camera") && n == 1) {
         const AxReference *r = &s->span.reference;
@@ -639,16 +916,15 @@ static const char *command(Session *s, int n, char **a)
         !strcmp(cmd, "keep-point") || !strcmp(cmd, "move-point") ||
         !strcmp(cmd, "align") || !strcmp(cmd, "rebind") ||
         !strcmp(cmd, "complete") || !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
-    if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard")) return decide(s, n, a);
     if (!strcmp(cmd, "compare") || !strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
-        !strcmp(cmd, "view") || !strcmp(cmd, "preview")) return output(s, n, a);
+        !strcmp(cmd, "view")) return output(s, n, a);
     if (!strcmp(cmd, "info")) {
         if (n != 1) return "syntax";
         const AxSpan *b = &s->span;
         printf("ok info mm id %" PRIu64 " revision %" PRIu64 " sides %s",
                b->id, b->revision, b->lock_sides ? "locked" : "free");
         describe(b);
-        printf(" pending %d\n", s->pending);
+        printf(" pending %d\n", (s->choices != NULL));
         return NULL;
     }
     return "unknown_command";
@@ -682,6 +958,7 @@ int main(int argc, char **argv)
         if (error) { printf("error %s\n", error); failed = 1; }
         if (fflush(stdout) != 0 || ferror(stdout)) { failed = 1; break; }
     }
-    if (s.view) ax_free_view(s.view);
+    clear_views(s.views);
+    while (s.choices) drop_choice(&s.choices);
     return failed || fflush(stdout) != 0 || ferror(stdout);
 }

@@ -40,7 +40,7 @@ enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
     AX_EXHAUSTED, AX_NONCUBIC, AX_OVERLAP, AX_AMBIGUOUS,
     AX_REDUNDANT, AX_CONFLICT, AX_NO_CAMERA, AX_BEHIND, AX_NO_GUIDE,
-    AX_PARALLEL, AX_OUTSIDE, AX_BOUND, AX_INCOMPLETE
+    AX_PARALLEL, AX_OUTSIDE, AX_BOUND, AX_INCOMPLETE, AX_REPLACE, AX_DEPENDENCY
 };
 
 /* Undistorted pinhole projection. Row-major Q maps world mm to image
@@ -176,6 +176,12 @@ int ax_release(const AxSpan *span, AxProposal *out);
    Returns zero for no change to the response fields or their values. */
 typedef struct { double left, right, low, high; } AxExtent;
 int ax_affected(const AxProposal *proposal, AxExtent *out);
+/* Select a property from a sibling preview. The output is a fresh
+   proposal on the accepted source. Section choices ignore v. */
+enum { AX_POSITION, AX_OFFSET, AX_SECTION_POSITION, AX_SECTION_OFFSET,
+       AX_POINT_RULE, AX_POINT_DECISION, AX_SECTION_DECISION };
+int ax_adopt(const AxSpan *span, const AxProposal *alternative, AxSection selected,
+             double v, uint32_t property, int replace, AxProposal *out);
 int ax_accept(AxSpan *span, const AxProposal *proposal);
 
 #ifdef __cplusplus
