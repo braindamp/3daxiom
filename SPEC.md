@@ -4,9 +4,23 @@ This is the contract for the first implementation of [observation as control](VI
 
 ## What an observation names
 
-A span owns a nonzero 64-bit identity and a positive revision. Its two oriented boundaries A and B are cubic Bézier curves expressed in millimetres. A line uses the same representation with controls at thirds. The input supplies correspondence through the order and parameterisation of the two curves. The engine does not infer a better pairing.
+A span owns a nonzero 64-bit identity and a positive revision. Each oriented boundary A and B can be a line, cubic Bézier or framed circular arc. Positions and radii use millimetres. The input supplies correspondence through the order and parameterisation of the two curves. The engine does not infer a better pairing.
 
 The coordinate u goes from A to B. The coordinate v runs along both curves. Both range from zero to one. A section is the **material curve at fixed u**. A point adds v. Neither coordinate denotes physical distance, a stationary cutting plane or a screen position. A reference records identity, revision, u and the transient state of its observation. Each creation, proposal, acceptance and reload receives a distinct state. Sibling previews can have the same revision. Their handles are read-only and cannot address one another or a later accepted span. Only a reference to the current accepted state can initiate an edit.
+
+## Circular boundaries
+
+`arc NAME CX CY CZ R NX NY NZ HX HY HZ TURNS` supplies the centre, positive radius, plane normal, start direction hint and signed sweep. Project the hint into the plane and normalise it to e. With unit normal n the second axis is n × e. Reject zero or ill-conditioned directions. The angle at v is 2π × TURNS × v. Allow 0 < |TURNS| ≤ 1. A full turn shares one endpoint value with two material sides at the cut. There is no periodic constraint.
+
+Use the name with `span` or `boundaries`, including in drafts. A boundary observation at u = 0 or 1 reports its frame, sweep, radius, length and curvature magnitude. `radius HANDLE R` proposes a new radius for that one observed arc. It preserves angular correspondence, reapplies active decisions and checks side locks. Equal radii on independent boundaries remain independent. Whole-section targets still require a line or cubic.
+
+In C supply `AxContribution.forms` alongside the boundary pair. Zero selects the existing cubic, AX_LINE uses the two end controls, and `ax_arc` constructs an AX_ARC form that supersedes the corresponding controls. `ax_radius` takes the observed boundary section. In Rust use `Contribution::definitions`, `CircularArc::new` and `Session::radius`. `Span::boundaries` now returns two typed `Boundary` values.
+
+The polynomial component of an arc is its endpoint chord. Each additional `bend` with positive frequency t turns and vector coefficients A and B contributes
+
+    A [(cos(ωv) − 1) − v(cos(ω) − 1)] + B [sin(ωv) − v sin(ω)],   ω = 2πt.
+
+The sign of the sweep is carried by B. This is the [analytic section law](GEOMETRY.md#keep-the-response-mathematics) with the linear part grouped into the cubic. Both endpoints vanish in each bend. A whole-section Move freezes the negative weighted bends of its original base along with its polynomial displacement. Keep derives them from the current boundaries. The same point rules apply to the complete function.
 
 ## Whole-section decisions
 
@@ -42,7 +56,7 @@ For `ax_through` Keep and Move apply to the **whole resulting section**. For `ax
 
 `complete HANDLE [LEFT RIGHT]` followed by `local V0 V1` or `cubic` revises support and completion without reauthoring the point. The CLI inherits the current point response on a position edit unless overridden. The C and Rust callers select the response explicitly. The cubic response requires the full v interval.
 
-`ax_profile` returns a continuous section snapshot evaluable with `ax_evaluate`. Rust exposes `Span::profile` and `Profile::point`. The CLI returns the cubic and any additional quintic term with `section`. `sample HANDLE V` gives a fresh point handle on that section. A nonzero local term prevents a single-cubic read or named curve snapshot (AX_NONCUBIC). PNG and OBJ sample the profiles and include support limits and stations on both axes. Both remain approximations.
+`ax_profile` returns a continuous section snapshot evaluable with `ax_evaluate`. Rust exposes `Span::profile` and `Profile::point`. The CLI returns the defining arc at an arc boundary. Elsewhere `section` reports the polynomial and any bend and quintic terms. `sample HANDLE V` gives a fresh point handle on that section. A remaining bend or nonzero local term prevents a single-cubic read or named curve snapshot (AX_NONCUBIC). PNG and OBJ sample the profiles and include support limits and stations on both axes. Both remain approximations. Arc-bearing grids use at least four divisions along v.
 
 ### Simultaneous decisions
 
@@ -89,7 +103,7 @@ Each proposal receives a short session ID. `alternatives` lists IDs with the cur
 | Property | Meaning |
 |---|---|
 | `position` or `offset` | Keep the observed world point or retain its offset from the preview base. Point snapshots use source 0 because the transient preview is not archived. Existing support takes precedence, then the selected point’s support, then the full cubic response. |
-| `section` or `section-offset` | Take an exact cubic or its displacement from the preview base. Piecewise sections can decline conversion. |
+| `section` or `section-offset` | Take an exact cubic or its displacement from the preview base. A retained Move can transfer its full displacement directly. Other snapshots requiring a cubic can decline conversion. |
 | `rule` | Transfer support and completion to the same retained point, preserving its value and origin. Wider permission requires `replace`. |
 | `decision` | Transfer a retained point or whole section including its lifetime and permissions. A live guide needs the same calibration and mark on the accepted span. |
 
@@ -103,4 +117,6 @@ Report invalid input, stale reference, protected property, occupied station, num
 
 ## What crosses a session boundary
 
-Version 6 records a live guide condition as an anchor and direction. Version 5 adds an external image reference, projection and optional guide. Version 4 stores both point records in material order. Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented cubics, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan layout. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.
+Version 7 tags each boundary and stores only its defining data. A line stores endpoints. A circular arc stores its frame, centre, radius and signed turns. A whole-section Move includes two optional frozen bends. The reader accepts versions 1–6 as cubic boundaries without inferring their construction.
+
+Version 6 records a live guide condition as an anchor and direction. Version 5 adds an external image reference, projection and optional guide. Version 4 stores both point records in material order. Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented boundaries, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan, AxContribution and AxProfile layouts. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char header[] = "3daxiom 6 mm";
+static const char header[] = "3daxiom 7 mm";
 static const char *const modes[] = {"none", "keep", "move", "guide"};
 
 static int write_curve(FILE *file, const char *label, const AxCurve *curve)
@@ -18,6 +18,30 @@ static int write_curve(FILE *file, const char *label, const AxCurve *curve)
             return 0;
     }
     return 1;
+}
+
+static int write_vector(FILE *file, const char *label, AxPoint p)
+{
+    return fprintf(file, "%s %.17g %.17g %.17g\n", label, p.x, p.y, p.z) >= 0;
+}
+
+static int write_boundary(FILE *file, const char *label, AxCurve c, AxForm f)
+{
+    if (fprintf(file, "%s %" PRIu32 "\n", label, f.kind) < 0) return 0;
+    if (f.kind == AX_CUBIC) return write_curve(file, label, &c);
+    if (f.kind == AX_LINE)
+        return write_vector(file, "start", c.p[0]) && write_vector(file, "end", c.p[3]);
+    return write_vector(file, "centre", f.centre) &&
+           write_vector(file, "normal", f.normal) &&
+           write_vector(file, "start", f.start) &&
+           fprintf(file, "radius %.17g\nturns %.17g\n", f.radius, f.turns) >= 0;
+}
+
+static int write_bend(FILE *file, AxBend b)
+{
+    if (fprintf(file, "bend %.17g\n", b.turns) < 0) return 0;
+    return !b.turns || (write_vector(file, "cosine", b.cosine) &&
+                        write_vector(file, "sine", b.sine));
 }
 
 static int write_point(FILE *file, const AxPointDecision *p)
@@ -43,8 +67,8 @@ int ax_save(FILE *file, const AxSpan *span)
         return 0;
     if (fprintf(file, "%s\nid %" PRIu64 "\nrevision %" PRIu64 "\n",
                 header, span->id, span->revision) < 0 ||
-        !write_curve(file, "a", &span->a) ||
-        !write_curve(file, "b", &span->b) ||
+        !write_boundary(file, "a", span->a, span->forms[0]) ||
+        !write_boundary(file, "b", span->b, span->forms[1]) ||
         fprintf(file, "lock_sides %" PRIu32 "\nmode %s\n",
                 span->lock_sides, modes[span->mode]) < 0)
         return 0;
@@ -55,6 +79,8 @@ int ax_save(FILE *file, const AxSpan *span)
             !write_curve(file, "value", &span->value))
             return 0;
     }
+    if (span->mode == AX_MOVE &&
+        (!write_bend(file, span->frozen[0]) || !write_bend(file, span->frozen[1]))) return 0;
     for (int i = 0; i < AX_POINTS; ++i)
         if (!write_point(file, span->points+i)) return 0;
     const AxReference *r = &span->reference;
@@ -155,6 +181,41 @@ static int read_curve(FILE *file, const char *label, AxCurve *curve)
     return 1;
 }
 
+static int read_vector(FILE *file, const char *prefix, AxPoint *p)
+{
+    return read_values(file, prefix, &p->x, &p->y, &p->z);
+}
+
+static int read_boundary(FILE *file, const char *label, int tagged, AxCurve *c, AxForm *f)
+{
+    uint64_t kind = AX_CUBIC;
+    if (tagged && (!read_number(file, label[0] == 'a' ? "a " : "b ", &kind) ||
+                   kind > AX_ARC)) return 0;
+    f->kind = (uint32_t)kind;
+    if (kind == AX_CUBIC) return read_curve(file, label, c);
+    if (kind == AX_LINE) {
+        AxPoint start, end;
+        if (!read_vector(file, "start ", &start) || !read_vector(file, "end ", &end))
+            return 0;
+        *c = ax_line(start, end);
+        return 1;
+    }
+    /* Validate the original frame in ax_restore. Renormalising it on
+       each load would slowly change the material correspondence. */
+    return read_vector(file, "centre ", &f->centre) &&
+           read_vector(file, "normal ", &f->normal) &&
+           read_vector(file, "start ", &f->start) &&
+           read_values(file, "radius ", &f->radius, NULL, NULL) &&
+           read_values(file, "turns ", &f->turns, NULL, NULL);
+}
+
+static int read_bend(FILE *file, AxBend *b)
+{
+    return read_values(file, "bend ", &b->turns, NULL, NULL) &&
+           (!b->turns || (read_vector(file, "cosine ", &b->cosine) &&
+                          read_vector(file, "sine ", &b->sine)));
+}
+
 static int read_mode(FILE *file, const char *prefix, uint32_t *mode)
 {
     Line line;
@@ -222,12 +283,13 @@ int ax_load(FILE *file, AxSpan *out)
     int v2 = !strcmp(line, "3daxiom 2 mm");
     int v3 = !strcmp(line, "3daxiom 3 mm");
     int current = !strcmp(line, header);
+    int v6 = !strcmp(line, "3daxiom 6 mm");
     int v5 = !strcmp(line, "3daxiom 5 mm");
-    if ((!legacy && !v2 && !v3 && !v5 && !current && strcmp(line, "3daxiom 4 mm")) ||
+    if ((!legacy && !v2 && !v3 && !v5 && !v6 && !current && strcmp(line, "3daxiom 4 mm")) ||
         !read_number(file, "id ", &span.id) ||
         !read_number(file, "revision ", &span.revision) ||
-        !read_curve(file, "a", &span.a) ||
-        !read_curve(file, "b", &span.b) ||
+        !read_boundary(file, "a", current, &span.a, &span.forms[0]) ||
+        !read_boundary(file, "b", current, &span.b, &span.forms[1]) ||
         !read_number(file, "lock_sides ", &lock) || lock > 1 ||
         !read_mode(file, "mode ", &span.mode) || span.mode > AX_MOVE)
         return 0;
@@ -238,12 +300,14 @@ int ax_load(FILE *file, AxSpan *out)
             !read_curve(file, "value", &span.value))
             return 0;
     }
+    if (current && span.mode == AX_MOVE &&
+        (!read_bend(file, &span.frozen[0]) || !read_bend(file, &span.frozen[1]))) return 0;
     /* A v1 curve cannot tell us whether it was authored through a point. */
     int count = legacy ? 0 : v2 || v3 ? 1 : AX_POINTS;
     for (int i = 0; i < count; ++i)
         if (!read_point(file, span.points+i, v2) ||
-            (!current && span.points[i].mode > AX_MOVE)) return 0;
-    if ((current || v5) && !read_reference(file, &span.reference)) return 0;
+            (!current && !v6 && span.points[i].mode > AX_MOVE)) return 0;
+    if ((current || v6 || v5) && !read_reference(file, &span.reference)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
         fgetc(file) != EOF || ferror(file) || ax_restore(&span) != AX_OK)
         return 0;

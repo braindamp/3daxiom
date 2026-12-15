@@ -57,6 +57,9 @@ static void material_grid(const AxSpan *s, unsigned steps, unsigned minimum,
         along[b++] = field.v;
     }
     *rows = stations(across, a, steps, minimum, u);
+    /* Avoid collapsing a cut circle to a single diameter on coarse export. */
+    if (steps < 4 && (s->forms[0].kind == AX_ARC || s->forms[1].kind == AX_ARC ||
+                      s->frozen[0].turns || s->frozen[1].turns)) steps = 4;
     *cols = stations(along, b, steps, minimum, v);
 }
 
@@ -152,7 +155,7 @@ static int project(AxView *view, const AxSpan *span, double az, double el) {
     az = fmod(az, 360) * radians;
     el = fmod(el, 360) * radians;
     Camera *cam = &view->camera;
-    cam->origin = span->a.p[0];
+    if (ax_point(span, 0, 0, &cam->origin) != AX_OK) return 0;
     cam->right = (AxPoint){-sin(az), cos(az), 0};
     cam->eye = (AxPoint){cos(el)*cos(az), cos(el)*sin(az), sin(el)};
     cam->up = cross(cam->eye, cam->right);

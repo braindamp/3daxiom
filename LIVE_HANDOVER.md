@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**15 December 2026 · M1.4 implemented · M1.5 mathematics proposed**
+**15 December 2026 · M1.5 independent circular boundaries implemented**
 
 ## Resume here
 
@@ -24,7 +24,9 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 **Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. C library and CLI compiled with warnings treated as errors. Rust source updated, toolchain unavailable. No tests created or run. Runtime behaviour and round trips remain unverified.
 
-**Next** — implement the first [M1.5 decision](GEOMETRY.md#exact-circular-geometry-and-control) on High. Begin with a framed circular arc as a boundary on the existing interval domain. Carry its angular correspondence through continuous evaluation, point response, inspection and reload. Keep legacy cubics readable. A full turn initially has an explicit cut. Shared cylindrical dimensions, radius control from a guide and periodic editing follow separately.
+**M1.5 first increment.** [Circular boundaries](SPEC.md#circular-boundaries) retain a frame and signed sweep in turns. Observe either rim and use `radius HANDLE R` to propose a change. Interior profiles use chords plus analytic remainders that vanish at the endpoints. Whole-section Move freezes its original remainders. V7 stores boundary definitions and frozen terms and reads V1–V6. Full turns have a cut. Whole-section targets remain cubic-compatible. Rebuild native consumers. Rust now returns typed boundaries.
+
+**Next on High** — implement one explicitly shared [cylindrical base](GEOMETRY.md#a-curve-carries-a-material-correspondence) with one radius owner, a signed axial height and shared angular correspondence. Preserve independent rims as independent. Distinguish a cylindrical base with local responses from an obligation to remain cylindrical. Then carry the [radius coefficient](GEOMETRY.md#from-an-image-mark-to-a-shared-radius) through the retained responses for a one-time guide proposal. Periodic editing remains separate.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

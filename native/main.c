@@ -11,7 +11,7 @@
 #include <string.h>
 
 enum { CURVES = 256, HANDLES = 256, MAX_ARGS = 16 };
-typedef struct { char name[64]; AxCurve curve; } Named;
+typedef struct { char name[64]; AxCurve curve; AxForm form; } Named;
 typedef struct { AxSection section; int has_v; double v; uint64_t view; } Observation;
 typedef struct { unsigned size; double az, el; } Camera;
 typedef struct Shot {
@@ -43,6 +43,7 @@ typedef struct {
 
 static const char help[] =
     "ok help mm | line NAME X Y Z X Y Z | cubic NAME (X Y Z)x4"
+    " | arc NAME CX CY CZ R NX NY NZ HX HY HZ TURNS | radius HANDLE R"
     " | span ID A B [locked|free] | section U | point U V | snapshot NAME HANDLE"
     " | keep|move HANDLE CURVE [LEFT RIGHT] | keep|move HANDLE X Y Z [LEFT RIGHT]"
     " | active [1|2|section] | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [local V0 V1] [from KIND ID] [holding HANDLE]"
@@ -114,10 +115,10 @@ static int bounded(const char *s, unsigned lo, unsigned hi, unsigned *out)
     return 1;
 }
 
-static const AxCurve *curve(const Session *s, const char *name)
+static const Named *curve(const Session *s, const char *name)
 {
     for (unsigned i = 0; i < s->count; ++i)
-        if (!strcmp(s->curves[i].name, name)) return &s->curves[i].curve;
+        if (!strcmp(s->curves[i].name, name)) return &s->curves[i];
     return NULL;
 }
 
@@ -155,10 +156,23 @@ static void drop_choice(Choice **link)
     free(c);
 }
 
+static int boundaries(const Session *s, char **names, AxContribution *c)
+{
+    const Named *a = curve(s, names[0]), *b = curve(s, names[1]);
+    if (!a || !b) return 0;
+    c->boundaries = 1;
+    c->a = a->curve;
+    c->b = b->curve;
+    c->forms[0] = a->form;
+    c->forms[1] = b->form;
+    return 1;
+}
+
 static const char *define(Session *s, int n, char **a)
 {
     int snapshot = !strcmp(a[0], "snapshot"), line = !strcmp(a[0], "line");
-    if (n != (snapshot ? 3 : line ? 8 : 14)) return "syntax";
+    int arc = !strcmp(a[0], "arc");
+    if (n != (snapshot ? 3 : line ? 8 : arc ? 13 : 14)) return "syntax";
     const char *name = a[1];
     if (strlen(name) >= sizeof s->curves[0].name || isdigit((unsigned char)*name))
         return "invalid_name";
@@ -167,8 +181,16 @@ static const char *define(Session *s, int n, char **a)
     if (curve(s, name)) return "name_taken";
     if (s->count == CURVES) return "curve_limit";
 
-    AxCurve value;
-    if (snapshot) {
+    AxCurve value = {0};
+    AxForm form = {.kind=line ? AX_LINE : AX_CUBIC};
+    if (arc) {
+        AxPoint centre, normal, hint;
+        double radius, turns;
+        if (!xyz(a+2, &centre) || !number(a[5], &radius) || !xyz(a+6, &normal) ||
+            !xyz(a+9, &hint) || !number(a[12], &turns)) return "invalid_coordinates";
+        int rc = ax_arc(centre, radius, normal, hint, turns, &form);
+        if (rc != AX_OK) return core_error(rc);
+    } else if (snapshot) {
         const Observation *h = lookup(s, a[2]);
         if (!h) return "unknown_handle";
         int rc = ax_read(&s->span, h->section, &value);
@@ -183,6 +205,7 @@ static const char *define(Session *s, int n, char **a)
     Named *entry = &s->curves[s->count++];
     strcpy(entry->name, name);
     entry->curve = value;
+    entry->form = form;
     printf("ok curve %s\n", name);
     return NULL;
 }
@@ -204,9 +227,11 @@ static const char *start(Session *s, int n, char **a)
         if (n == 5 && !locked && strcmp(a[4], "free")) return "syntax";
         uint64_t id;
         if (!integer(a[1], &id) || !id) return "invalid_id";
-        const AxCurve *p = curve(s, a[2]), *q = curve(s, a[3]);
-        if (!p || !q) return "unknown_curve";
-        int rc = ax_create(id, *p, *q, locked, &span);
+        AxContribution c = {.id=id, .lock_sides=(uint32_t)locked};
+        if (!boundaries(s, a+2, &c)) return "unknown_curve";
+        span = (AxSpan){0};
+        int rc = ax_contribute(NULL, &c, &s->proposal);
+        if (rc == AX_OK) rc = ax_accept(&span, &s->proposal);
         if (rc != AX_OK) return core_error(rc);
     }
     s->span = span;
@@ -286,6 +311,26 @@ static void describe(const AxSpan *s)
     for (unsigned i = 0; i < AX_POINTS && s->points[i].mode; ++i) describe_point(s, i);
 }
 
+static void describe_boundary(const AxSpan *span, double u)
+{
+    if (u != 0 && u != 1) return;
+    AxForm f = span->forms[u == 1];
+    if (f.kind == AX_LINE) printf(" boundary line");
+    if (f.kind != AX_ARC) return;
+    printf(" boundary arc centre");
+    print_point(f.centre);
+    printf(" normal");
+    print_point(f.normal);
+    printf(" start");
+    print_point(f.start);
+    printf(" turns %.17g%s radius_mm %.17g length_mm %.17g curvature_per_mm",
+           f.turns, fabs(f.turns) == 1 ? " cut" : "", f.radius,
+           f.radius*(6.28318530717958647692*fabs(f.turns)));
+    double curvature = 1/f.radius;
+    if (isfinite(curvature)) printf(" %.17g", curvature);
+    else printf(" out-of-range");
+}
+
 static const char *observe(Session *s, Choice *choice, int n, char **a)
 {
     const AxSpan *span = choice ? &choice->proposal.after : &s->span;
@@ -349,15 +394,24 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
         if (pick && choice) {
             printf(" select via adopt");
         } else if (pick) {
-            if (u == 0 || u == 1 || v == 0 || v == 1) printf(" control protected");
+            if ((u == 0 || u == 1) && span->forms[u == 1].kind == AX_ARC)
+                printf(" control radius");
+            else if (u == 0 || u == 1 || v == 0 || v == 1) printf(" control protected");
             else if (retained(span, u, v)) printf(" control current");
             else if (span->mode && u == span->region.station) printf(" control section");
             else if (span->points[1].mode) printf(" control occupied use active");
             else printf(" control available");
         }
-    } else {
+    } else if ((u != 0 && u != 1) || span->forms[u == 1].kind != AX_ARC) {
         printf(" cubic");
         for (int i = 0; i < 4; ++i) print_point(profile.cubic.p[i]);
+        for (int i = 0; i < AX_BENDS && profile.bends[i].turns; ++i) {
+            AxBend b = profile.bends[i];
+            printf(" plus bend %.17g cosine", b.turns);
+            print_point(b.cosine);
+            printf(" sine");
+            print_point(b.sine);
+        }
         for (int i = 0; i < AX_POINTS; ++i) {
             AxRegion r = profile.terms[i].local;
             if (!r.station) continue;
@@ -365,6 +419,7 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
             print_point(profile.terms[i].delta);
         }
     }
+    describe_boundary(span, u);
     putchar('\n');
     return NULL;
 }
@@ -489,9 +544,10 @@ static const char *target(Session *s, int n, char **a)
 
     int rc;
     if (named) {
-        const AxCurve *c = curve(s, a[2]);
+        const Named *c = curve(s, a[2]);
         if (!c) return "unknown_curve";
-        rc = ax_target(&s->span, h->section, mode, *c, l, r, &s->proposal);
+        if (c->form.kind == AX_ARC) return core_error(AX_NONCUBIC);
+        rc = ax_target(&s->span, h->section, mode, c->curve, l, r, &s->proposal);
     } else {
         AxPoint p;
         if (!h->has_v) return "point_handle_required";
@@ -680,18 +736,15 @@ static const char *contribute(Session *s, int n, char **a)
         return error;
     } else if (!strcmp(cmd, "boundaries")) {
         if (n != 3) return "syntax";
-        const AxCurve *p = curve(s, a[1]), *q = curve(s, a[2]);
-        if (!p || !q) return "unknown_curve";
-        c->a = *p;
-        c->b = *q;
-        c->boundaries = 1;
+        if (!boundaries(s, a+1, c)) return "unknown_curve";
     } else if (!strcmp(cmd, "camera") || !strcmp(cmd, "guide")) {
         const char *error = calibrate(s, n, a);
         if (error) return error;
     } else if (!strcmp(cmd, "at-section")) {
         if (n != 4 && n != 6) return "syntax";
-        const AxCurve *p = curve(s, a[3]);
+        const Named *p = curve(s, a[3]);
         if (!p) return "unknown_curve";
+        if (p->form.kind == AX_ARC) return core_error(AX_NONCUBIC);
         AxRegion r = s->span.mode ? s->span.region : (AxRegion){0,0,1};
         if (!number(a[2], &r.station) || (n == 6 &&
             (!number(a[4], &r.left) || !number(a[5], &r.right)))) return "invalid_support";
@@ -699,7 +752,7 @@ static const char *contribute(Session *s, int n, char **a)
         else if (!strcmp(a[1], "move")) c->mode = AX_MOVE;
         else return "syntax";
         c->section = r;
-        c->target = *p;
+        c->target = p->curve;
     } else if (!strcmp(cmd, "at") || !strcmp(cmd, "hold")) {
         const char *error = draft_point(s, n, a);
         if (error) return error;
@@ -740,7 +793,6 @@ static const char *adopt(Session *s, int n, char **a)
 
 static const char *propose(Session *s, int n, char **a)
 {
-    int boundaries = !strcmp(a[0], "boundaries");
     if (!strcmp(a[0], "camera") || !strcmp(a[0], "guide")) {
         const char *error = calibrate(s, n, a);
         if (error) return error;
@@ -754,11 +806,19 @@ static const char *propose(Session *s, int n, char **a)
             rc = ax_release_at(&s->span, h->section, h->has_v ? h->v : 0, &s->proposal);
         } else return "syntax";
         if (rc != AX_OK) return core_error(rc);
-    } else if (boundaries) {
+    } else if (!strcmp(a[0], "boundaries")) {
         if (n != 3) return "syntax";
-        const AxCurve *p = curve(s, a[1]), *q = curve(s, a[2]);
-        if (!p || !q) return "unknown_curve";
-        int rc = ax_boundaries(&s->span, *p, *q, &s->proposal);
+        AxContribution c = {.id=s->span.id, .source_state=s->span.state};
+        if (!boundaries(s, a+1, &c)) return "unknown_curve";
+        int rc = ax_contribute(&s->span, &c, &s->proposal);
+        if (rc != AX_OK) return core_error(rc);
+    } else if (!strcmp(a[0], "radius")) {
+        if (n != 3) return "syntax";
+        const Observation *h = lookup(s, a[1]);
+        if (!h) return "unknown_handle";
+        double radius;
+        if (!number(a[2], &radius)) return "invalid_parameter";
+        int rc = ax_radius(&s->span, h->section, radius, &s->proposal);
         if (rc != AX_OK) return core_error(rc);
     } else {
         int point = !strcmp(a[0], "align") || !strcmp(a[0], "rebind") ||
@@ -871,7 +931,7 @@ static const char *command(Session *s, int n, char **a)
         puts(help);
         return NULL;
     }
-    if (!strcmp(cmd, "line") || !strcmp(cmd, "cubic") || !strcmp(cmd, "snapshot"))
+    if (!strcmp(cmd, "line") || !strcmp(cmd, "arc") || !strcmp(cmd, "cubic") || !strcmp(cmd, "snapshot"))
         return define(s, n, a);
     if (!strcmp(cmd, "begin") || s->draft.id) return contribute(s, n, a);
     if (!strcmp(cmd, "span") || !strcmp(cmd, "load")) return start(s, n, a);
@@ -915,7 +975,8 @@ static const char *command(Session *s, int n, char **a)
     if (!strcmp(cmd, "camera") || !strcmp(cmd, "guide") || !strcmp(cmd, "keep") || !strcmp(cmd, "move") ||
         !strcmp(cmd, "keep-point") || !strcmp(cmd, "move-point") ||
         !strcmp(cmd, "align") || !strcmp(cmd, "rebind") ||
-        !strcmp(cmd, "complete") || !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
+        !strcmp(cmd, "complete") || !strcmp(cmd, "radius") ||
+        !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
     if (!strcmp(cmd, "compare") || !strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
         !strcmp(cmd, "view")) return output(s, n, a);
     if (!strcmp(cmd, "info")) {

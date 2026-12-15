@@ -153,7 +153,7 @@ For exact endpoint locks, share the defining value wherever possible. Distinguis
 
 ## Exact circular geometry and control
 
-**15 December 2026 · M1.5 mathematical decision · Proposed for implementation.** The [current contract](SPEC.md) still uses cubic boundaries. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
+**15 December 2026 · M1.5 mathematical decision.** The [first increment](SPEC.md#circular-boundaries) implements independent arc boundaries, analytic profiles and direct radius edits. Shared cylinders, guide-driven dimensions and periodic responses remain proposed. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
 
 An intelligence that recognises a circular edge should be able to change its radius, put one of its points on an image guide or ask for a different local shape. These requests can agree at the selected point and disagree everywhere else. Keep the choice of **what may change** attached to the observation. Offer the radius only where the definition exposes it and the author has granted that freedom.
 

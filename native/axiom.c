@@ -50,7 +50,7 @@ const char *ax_error(int status) {
     case AX_REDUNDANT: return "the same point decision was supplied twice";
     case AX_CONFLICT:  return "two different positions requested for the same point";
     case AX_AMBIGUOUS: return "no unique selection or movement";
-    case AX_NONCUBIC:  return "piecewise section requires a continuous profile";
+    case AX_NONCUBIC:  return "this section requires a continuous profile";
     case AX_EXHAUSTED: return "revision counter exhausted";
     default:           return "unknown geometry error";
     }
@@ -94,13 +94,102 @@ static AxPoint at(AxCurve curve, double v) {
     return curve.p[0];
 }
 
-static AxCurve base(const AxSpan *span, double u) {
-    if (u == 0.0) return span->a;
-    if (u == 1.0) return span->b;
-    AxCurve c;
-    for (int i = 0; i < 4; ++i)
-        c.p[i] = ax_mix(span->a.p[i], span->b.p[i], u);
-    return c;
+static AxPoint cross(AxPoint a, AxPoint b) {
+    return (AxPoint){a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x};
+}
+
+static double dot(AxPoint a, AxPoint b) {
+    return a.x*b.x + a.y*b.y + a.z*b.z;
+}
+
+static int normalize(AxPoint p, AxPoint *out) {
+    double scale = fmax(fabs(p.x), fmax(fabs(p.y), fabs(p.z)));
+    if (!ax_finite(p) || !scale) return 0;
+    p = (AxPoint){p.x/scale, p.y/scale, p.z/scale};
+    *out = ax_mul(p, 1/sqrt(dot(p,p)));
+    return 1;
+}
+
+static int check_form(AxForm f) {
+    if (f.kind == AX_CUBIC || f.kind == AX_LINE) return AX_OK;
+    if (f.kind != AX_ARC || !(f.radius > 0) || !f.turns || !(fabs(f.turns) <= 1))
+        return AX_INVALID;
+    if (!bounded(f.centre) || f.radius > DBL_MAX/64 ||
+        !(fabs(dot(f.normal,f.normal)-1) <= 16*DBL_EPSILON) ||
+        !(fabs(dot(f.start,f.start)-1) <= 16*DBL_EPSILON) ||
+        !(fabs(dot(f.normal,f.start)) <= 16*DBL_EPSILON)) return AX_NUMERIC;
+    return AX_OK;
+}
+
+int ax_arc(AxPoint centre, double radius, AxPoint normal, AxPoint hint,
+           double turns, AxForm *out) {
+    AxForm f = {.kind=AX_ARC, .centre=centre, .radius=radius, .turns=turns};
+    if (!out || !normalize(normal, &f.normal) || !normalize(hint, &hint))
+        return AX_INVALID;
+    AxPoint side = cross(f.normal, hint);
+    if (dot(side,side) <= DBL_EPSILON) return AX_NUMERIC;
+    if (!normalize(cross(side, f.normal), &f.start)) return AX_INVALID;
+    int status = check_form(f);
+    if (status == AX_OK) *out = f;
+    return status;
+}
+
+/* Reduce about the shared cut before converting turns to radians. */
+static void phase(double turns, double *cm1, double *sn) {
+    double t = turns > 0.5 ? turns-1 : turns;
+    if (!t) { *cm1 = 0; *sn = 0; return; }
+    if (fabs(t) == 0.5) { *cm1 = -2; *sn = 0; return; }
+    if (fabs(t) == 0.25) { *cm1 = -1; *sn = copysign(1, t); return; }
+    double half = 3.14159265358979323846*t;
+    double h = sin(half);
+    *cm1 = -2*h*h;
+    *sn = sin(2*half);
+}
+
+static AxBend bend(AxForm f, double scale) {
+    if (f.kind != AX_ARC || !scale) return (AxBend){0};
+    double r = f.radius*scale;
+    return (AxBend){ax_mul(f.start, r),
+                    ax_mul(cross(f.normal,f.start), f.turns < 0 ? -r : r),
+                    fabs(f.turns)};
+}
+
+static AxCurve polynomial(AxCurve c, AxForm f) {
+    if (f.kind == AX_CUBIC) return c;
+    if (f.kind == AX_LINE) return ax_line(c.p[0], c.p[3]);
+    AxBend b = bend(f, 1);
+    AxPoint start = ax_add(f.centre, b.cosine);
+    if (b.turns == 1) return (AxCurve){{start, start, start, start}};
+    double cm1, sn;
+    phase(b.turns, &cm1, &sn);
+    AxPoint end = ax_add(f.centre, ax_add(ax_mul(b.cosine, 1+cm1), ax_mul(b.sine, sn)));
+    return ax_line(start, end);
+}
+
+/* Only the polynomial component participates in endpoint constraints.
+   Every remaining term vanishes identically at both sides. */
+static AxCurve base(const AxSpan *s, double u) {
+    if (u == 1) return polynomial(s->b, s->forms[1]);
+    AxCurve a = polynomial(s->a, s->forms[0]);
+    if (u == 0) return a;
+    AxCurve b = polynomial(s->b, s->forms[1]);
+    for (int i = 0; i < 4; ++i) a.p[i] = ax_mix(a.p[i], b.p[i], u);
+    return a;
+}
+
+static AxPoint add_bend(AxPoint x, AxBend b, double v) {
+    if (!b.turns || v == 0 || v == 1) return x;
+    double cm1, sn, end_c, end_s;
+    phase(b.turns*v, &cm1, &sn);
+    phase(b.turns, &end_c, &end_s);
+    return ax_add(x, ax_add(ax_mul(b.cosine, cm1-v*end_c),
+                            ax_mul(b.sine, sn-v*end_s)));
+}
+
+static AxPoint base_point(const AxSpan *s, double u, double v) {
+    AxPoint x = at(base(s,u), v);
+    x = add_bend(x, bend(s->forms[0], 1-u), v);
+    return add_bend(x, bend(s->forms[1], u), v);
 }
 
 static AxCurve difference(AxCurve target, AxCurve source) {
@@ -112,6 +201,14 @@ static AxCurve difference(AxCurve target, AxCurve source) {
 static AxCurve displacement(const AxSpan *s) {
     return s->mode == AX_KEEP
         ? difference(s->value, base(s, s->region.station)) : s->value;
+}
+
+static void section_value(AxSpan *next, const AxSpan *source, AxCurve target) {
+    double a = next->region.station;
+    int move = next->mode == AX_MOVE;
+    next->value = move ? difference(target, base(source, a)) : target;
+    next->frozen[0] = bend(source->forms[0], move ? -(1-a) : 0);
+    next->frozen[1] = bend(source->forms[1], move ? -a : 0);
 }
 
 static int valid_region(AxRegion r) {
@@ -130,7 +227,7 @@ static AxPoint inner_change(AxPoint delta, double v) {
    Keep the world line in the definition and recompute its intersection. */
 static AxPoint position(const AxSpan *s, const AxPointDecision *p) {
     if (p->mode == AX_MOVE)
-        return ax_add(at(base(s, p->u.station), p->v), p->value);
+        return ax_add(base_point(s, p->u.station, p->v), p->value);
     AxPoint result = p->value;
     if (p->mode == AX_ON_GUIDE)
         ax_intersect(&s->reference, p->value, p->direction, &result);
@@ -139,7 +236,7 @@ static AxPoint position(const AxSpan *s, const AxPointDecision *p) {
 
 static AxPoint residual(const AxSpan *s, const AxPointDecision *p) {
     return p->mode == AX_MOVE ? p->value
-        : ax_sub(position(s, p), at(base(s, p->u.station), p->v));
+        : ax_sub(position(s, p), base_point(s, p->u.station, p->v));
 }
 
 static int earlier(const AxPointDecision *a, const AxPointDecision *b) {
@@ -215,7 +312,14 @@ int ax_validate(const AxSpan *s) {
         int status = ax_check_reference(&s->reference);
         if (status != AX_OK) return status;
     }
-    if (!valid_curve(s->a) || !valid_curve(s->b)) return AX_NUMERIC;
+    for (int i = 0; i < 2; ++i) {
+        int status = check_form(s->forms[i]);
+        if (status != AX_OK) return status;
+        AxBend b = s->frozen[i];
+        if (b.turns && (s->mode != AX_MOVE || !unit(b.turns) ||
+            !bounded(b.cosine) || !bounded(b.sine))) return AX_INVALID;
+    }
+    if (!valid_curve(base(s,0)) || !valid_curve(base(s,1))) return AX_NUMERIC;
     int guided = 0;
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = s->points+i;
@@ -336,10 +440,8 @@ static AxCurve through(AxCurve c, AxPoint change) {
     return c;
 }
 
-static AxCurve section_at(const AxSpan *s, double u) {
+static AxCurve section_at(const AxSpan *s, double u, double w) {
     AxCurve c = base(s, u);
-    if (s->mode == AX_NONE) return c;
-    double w = weight(ax_section_support(s), u);
     if (!w) return c;
     if (u == s->region.station && s->mode == AX_KEEP) return s->value;
     AxCurve d = displacement(s);
@@ -348,10 +450,39 @@ static AxCurve section_at(const AxSpan *s, double u) {
     return c;
 }
 
+/* Cancel equal and opposite operands before summation. No tolerance
+   can establish that a nearly circular or nearly cubic curve is exact. */
+static void append_bend(AxProfile *p, AxBend b) {
+    if (!b.turns) return;
+    for (int i = 0; i < AX_BENDS; ++i) {
+        AxBend *q = p->bends+i;
+        if (!q->turns) { *q = b; return; }
+        if (q->turns == b.turns && same_point(q->cosine, ax_mul(b.cosine,-1)) &&
+            same_point(q->sine, ax_mul(b.sine,-1))) {
+            for (; i+1 < AX_BENDS; ++i) p->bends[i] = p->bends[i+1];
+            p->bends[AX_BENDS-1] = (AxBend){0};
+            return;
+        }
+    }
+}
+
 /* Build once per material section. No control polygon or sampling grid
    becomes an input to a subsequent decision. */
 static AxProfile profile_at(const AxSpan *s, double u) {
-    AxProfile result = {.cubic=section_at(s, u)};
+    double influence = s->mode ? weight(ax_section_support(s), u) : 0;
+    AxProfile result = {.cubic=section_at(s, u, influence)};
+    for (int i = 0; i < 2; ++i) {
+        double coeff = i ? u : 1-u;
+        if (s->mode == AX_KEEP)
+            coeff -= influence * (i ? s->region.station : 1-s->region.station);
+        append_bend(&result, bend(s->forms[i], coeff));
+        if (influence && s->frozen[i].turns) {
+            AxBend b = s->frozen[i];
+            b.cosine = ax_mul(b.cosine, influence);
+            b.sine = ax_mul(b.sine, influence);
+            append_bend(&result, b);
+        }
+    }
     for (unsigned i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = s->points+i;
         if (!p->mode) break;
@@ -388,6 +519,8 @@ int ax_profile(const AxSpan *s, AxSection ref, AxProfile *out) {
 int ax_evaluate(const AxProfile *p, double v, AxPoint *out) {
     if (!p || !out || !unit(v)) return AX_INVALID;
     AxPoint x = at(p->cubic, v);
+    for (int i = 0; i < AX_BENDS && p->bends[i].turns; ++i)
+        x = add_bend(x, p->bends[i], v);
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxTerm *t = p->terms+i;
         if (t->knot && v == t->knot) {
@@ -410,6 +543,7 @@ int ax_read(const AxSpan *s, AxSection ref, AxCurve *out) {
     if (status != AX_OK) return status;
     for (int i = 0; i < AX_POINTS; ++i)
         if (p.terms[i].local.station) return AX_NONCUBIC;
+    if (p.bends[0].turns) return AX_NONCUBIC;
     *out = p.cubic;
     return AX_OK;
 }
@@ -460,7 +594,7 @@ int ax_target(const AxSpan *s, AxSection ref, uint32_t mode, AxCurve target,
     next.region = (AxRegion){left, ref.u, right};
     /* Always measure against the underlying span. Measuring against the
        displayed curve here would lose the effect of the previous edit. */
-    next.value = mode == AX_KEEP ? target : difference(target, base(s, ref.u));
+    section_value(&next, s, target);
     return propose(s, next, out);
 }
 
@@ -500,7 +634,7 @@ static int put_point(const AxSpan *s, AxSpan *next, const AxPlacement *x) {
     AxPointDecision p = {
         .u={x->left, u, x->right}, .v=v, .origin=x->origin,
         .mode=x->mode, .response=x->response,
-        .value=x->mode == AX_KEEP ? x->target : ax_sub(x->target, at(base(s, u), v))
+        .value=x->mode == AX_KEEP ? x->target : ax_sub(x->target, base_point(s, u, v))
     };
     return install_point(next, p);
 }
@@ -613,9 +747,14 @@ int ax_contribute(const AxSpan *s, const AxContribution *c, AxProposal *out) {
         next.lock_sides = c->lock_sides;
     }
     if (c->boundaries) {
-        if (!valid_curve(c->a) || !valid_curve(c->b)) return AX_NUMERIC;
         next.a = c->a;
         next.b = c->b;
+        for (int i = 0; i < 2; ++i) {
+            int status = check_form(c->forms[i]);
+            if (status != AX_OK) return status;
+            next.forms[i] = c->forms[i];
+        }
+        if (!valid_curve(base(&next,0)) || !valid_curve(base(&next,1))) return AX_NUMERIC;
     }
     if (c->reference.image || c->reference.guide) {
         int status = ax_check_reference(&c->reference);
@@ -632,8 +771,7 @@ int ax_contribute(const AxSpan *s, const AxContribution *c, AxProposal *out) {
         if (next.mode && next.region.station != c->section.station) return AX_OCCUPIED;
         next.region = c->section;
         next.mode = c->mode;
-        next.value = c->mode == AX_KEEP ? c->target
-                   : difference(c->target, base(&next, c->section.station));
+        section_value(&next, &next, c->target);
     }
     /* Every row sees the final base. Do not evaluate a partially replaced
        definition, which could violate a side lock or guide temporarily. */
@@ -712,6 +850,18 @@ int ax_boundaries(const AxSpan *s, AxCurve a, AxCurve b, AxProposal *out) {
     AxSpan next = *s;
     next.a = a;
     next.b = b;
+    next.forms[0] = next.forms[1] = (AxForm){0};
+    return propose(s, next, out);
+}
+
+int ax_radius(const AxSpan *s, AxSection boundary, double radius, AxProposal *out) {
+    int status = resolve(s, boundary);
+    if (status != AX_OK) return status;
+    if (boundary.u != 0 && boundary.u != 1) return AX_INVALID;
+    int side = boundary.u == 1;
+    if (s->forms[side].kind != AX_ARC) return AX_INVALID;
+    AxSpan next = *s;
+    next.forms[side].radius = radius;
     return propose(s, next, out);
 }
 
@@ -733,6 +883,7 @@ int ax_release_at(const AxSpan *s, AxSection ref, double v, AxProposal *out) {
         if (!s->mode || s->region.station != ref.u) return AX_INVALID;
         next.mode = AX_NONE;
         next.value = (AxCurve){0};
+        next.frozen[0] = next.frozen[1] = (AxBend){0};
         next.region = (AxRegion){0};
     } else {
         int i = find_point(s, ref.u, v);
@@ -756,10 +907,35 @@ static void include_region(AxExtent *box, AxRegion u, double low, double high) {
 
 /* Check both directions. An unchanged decision may have acquired a
    different response because a neighbour appeared or disappeared. */
+static int same_boundaries(const AxSpan *a, const AxSpan *b) {
+    for (int i = 0; i < 2; ++i) {
+        AxForm f = a->forms[i], g = b->forms[i];
+        if (f.kind != g.kind) return 0;
+        if (f.kind == AX_ARC) {
+            if (f.radius != g.radius || f.turns != g.turns ||
+                !same_point(f.centre,g.centre) || !same_point(f.start,g.start) ||
+                !same_point(f.normal,g.normal)) return 0;
+        } else {
+            AxCurve x = base(a,i), y = base(b,i);
+            if (!same_curve(&x,&y)) return 0;
+        }
+    }
+    return 1;
+}
+
+static int same_frozen(const AxSpan *a, const AxSpan *b) {
+    for (int i = 0; i < 2; ++i) {
+        AxBend x = a->frozen[i], y = b->frozen[i];
+        if (x.turns != y.turns || (x.turns && (!same_point(x.cosine,y.cosine) ||
+            !same_point(x.sine,y.sine)))) return 0;
+    }
+    return 1;
+}
+
 static void include_changes(AxExtent *box, const AxSpan *a, const AxSpan *b) {
     if (a->mode) {
         AxRegion u = ax_section_support(a);
-        if (a->mode != b->mode || !same_curve(&a->value, &b->value) ||
+        if (a->mode != b->mode || !same_frozen(a,b) || !same_curve(&a->value, &b->value) ||
             !same_region(u, ax_section_support(b))) include_region(box, u, 0, 1);
     }
     for (unsigned i = 0; i < AX_POINTS && a->points[i].mode; ++i) {
@@ -781,7 +957,7 @@ static void include_changes(AxExtent *box, const AxSpan *a, const AxSpan *b) {
 int ax_affected(const AxProposal *proposal, AxExtent *out) {
     if (!proposal || !out) return 0;
     const AxSpan *a = &proposal->before, *b = &proposal->after;
-    if (!a->id || !same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) {
+    if (!a->id || !same_boundaries(a,b)) {
         *out = (AxExtent){0, 1, 0, 1};
         return 1;
     }
@@ -806,7 +982,7 @@ static int same_source(const AxSpan *a, const AxSpan *b) {
     if (a->state != b->state || a->id != b->id || a->revision != b->revision ||
         !same_reference(&a->reference, &b->reference) ||
         a->mode != b->mode || a->lock_sides != b->lock_sides ||
-        !same_curve(&a->a, &b->a) || !same_curve(&a->b, &b->b)) return 0;
+        !same_boundaries(a,b) || !same_frozen(a,b)) return 0;
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = a->points+i, *q = b->points+i;
         if (p->mode != q->mode) return 0;
@@ -839,19 +1015,21 @@ int ax_adopt(const AxSpan *s, const AxProposal *alt, AxSection ref,
         if (s->mode && s->region.station != u) return AX_OCCUPIED;
         if (s->mode && !replace) return AX_REPLACE;
         int named = from->mode && from->region.station == u;
-        if (property == AX_SECTION_DECISION) {
+        if (property == AX_SECTION_DECISION ||
+            (property == AX_SECTION_OFFSET && named && from->mode == AX_MOVE)) {
             if (!named) return AX_INVALID;
-            next.region = from->region;
+            if (property == AX_SECTION_DECISION || !s->mode) next.region = from->region;
             next.mode = from->mode;
             next.value = from->value;
+            next.frozen[0] = from->frozen[0];
+            next.frozen[1] = from->frozen[1];
         } else {
             AxCurve curve;
             status = ax_read(from, ref, &curve);
             if (status != AX_OK) return status;
             if (!s->mode) next.region = named ? from->region : (AxRegion){0, u, 1};
             next.mode = property == AX_SECTION_POSITION ? AX_KEEP : AX_MOVE;
-            if (next.mode == AX_KEEP) next.value = curve;
-            else next.value = named ? displacement(from) : difference(curve, base(from, u));
+            section_value(&next, from, curve);
         }
         return propose(s, next, out);
     }
@@ -883,7 +1061,7 @@ int ax_adopt(const AxSpan *s, const AxProposal *alt, AxSection ref,
         status = ax_point(from, u, v, &value);
         if (status != AX_OK) return status;
         if (property == AX_OFFSET)
-            value = p ? residual(from, p) : ax_sub(value, at(base(from, u), v));
+            value = p ? residual(from, p) : ax_sub(value, base_point(from, u, v));
         decision = (AxPointDecision){
             .u=policy ? policy->u : (AxRegion){0, u, 1}, .v=v, .value=value,
             .origin={0, AX_SNAPSHOT}, .mode=property == AX_POSITION ? AX_KEEP : AX_MOVE,

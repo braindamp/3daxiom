@@ -7,10 +7,22 @@
 extern "C" {
 #endif
 
-/* World space, millimetres. v follows the control points of each cubic.
+/* World space, millimetres. v follows each oriented boundary.
    u crosses the span from boundary a to boundary b. */
 typedef struct { double x, y, z; } AxPoint;
 typedef struct { AxPoint p[4]; } AxCurve;
+/* A zero-initialized form selects the existing cubic. Lines use its two
+   end controls. Arcs own their frame and ignore the cubic entirely. */
+enum { AX_CUBIC, AX_LINE, AX_ARC };
+typedef struct {
+    AxPoint centre, normal, start;
+    double radius, turns;
+    uint32_t kind;
+} AxForm;
+/* Harmonic minus its endpoint chord. Positive frequency in turns.
+   The sine vector includes orientation. Zero frequency means absent. */
+typedef struct { AxPoint cosine, sine; double turns; } AxBend;
+enum { AX_BENDS = 4 }; /* two current boundaries and two frozen terms */
 typedef struct { double left, station, right; } AxRegion;
 typedef struct { uint64_t id, revision; double u; uint64_t state; } AxSection;
 
@@ -62,12 +74,14 @@ typedef struct {
     uint64_t id, revision;
     AxCurve a, b;
     AxRegion region;
-    AxCurve value; /* KEEP stores the target, MOVE the displacement from base. */
+    AxCurve value; /* KEEP stores the target, MOVE the polynomial part of the displacement. */
     uint32_t mode; /* whole section only */
     uint32_t lock_sides; /* additionally preserve the spans at v=0 and v=1 */
     AxPointDecision points[AX_POINTS]; /* sorted by (u,v), empty entries last */
     AxReference reference; /* image == 0 means no calibration */
     uint64_t state; /* transient identity, never persisted */
+    AxForm forms[2]; /* a, b */
+    AxBend frozen[2]; /* add to value for whole-section Move */
 } AxSpan;
 
 /* Value-only API. Inputs must be non-null. Keep proposals separate from the
@@ -76,6 +90,11 @@ typedef struct { AxSpan before, after; } AxProposal;
 
 const char *ax_error(int status);
 AxCurve ax_line(AxPoint start, AxPoint end);
+/* Project the start hint into the plane. Signed sweep up to one turn.
+   A full turn has an explicit cut at v=0,1. */
+int ax_arc(AxPoint centre, double radius, AxPoint normal, AxPoint hint,
+           double turns, AxForm *out);
+int ax_radius(const AxSpan *span, AxSection boundary, double radius, AxProposal *out);
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out);
 int ax_reference(const AxSpan *span, AxReference reference, AxProposal *out);
 /* Restore a validated definition with fresh observation identity. */
@@ -91,7 +110,11 @@ typedef struct {
     double knot;
     AxPoint value;
 } AxTerm;
-typedef struct { AxCurve cubic; AxTerm terms[AX_POINTS]; } AxProfile;
+typedef struct {
+    AxCurve cubic;
+    AxTerm terms[AX_POINTS];
+    AxBend bends[AX_BENDS]; /* add each nonzero chord-relative harmonic */
+} AxProfile;
 
 typedef struct {
     AxRegion u, v; /* effective support, inside the granted intervals */
@@ -157,6 +180,7 @@ typedef struct {
     AxCurve target;
     uint32_t mode, count;
     AxPointGoal points[AX_POINTS];
+    AxForm forms[2]; /* when supplying boundaries */
 } AxContribution;
 /* Pass NULL for creation. Accept a creation into a zero-initialized span. */
 int ax_contribute(const AxSpan *span, const AxContribution *input, AxProposal *out);

@@ -15,11 +15,11 @@
 
 | Area | State at handover |
 |---|---|
-| [C geometry core](native/axiom.c) and [public API](include/axiom.h) | One surface between two corresponding curves. Two independent points with local or cubic responses and one whole section at a different station. A point can also retain a projection condition on a finite image guide. |
+| [C geometry core](native/axiom.c) and [public API](include/axiom.h) | One surface between corresponding lines, cubics or [framed arcs](SPEC.md#circular-boundaries). Two independent points with local or cubic responses and one whole section at a different station. A point can also retain a projection condition on a finite image guide. |
 | [Session adapter](native/main.c) and [persistence](native/document.c) | Joint contributions, revision-bound observations, [selectable alternatives](SPEC.md#alternatives-and-selective-acceptance) and saved definitions |
 | [CPU inspection](native/view.c) | PNG views, approximate picking, OBJ export and calibrated SVG comparison |
 | [Rust library](src/lib.rs) | Typed interface over the same C geometry. Source written, Rust toolchain unavailable in the build workspace. |
-| Build status | Native library and executable compiled with selective acceptance. No runtime verification or performance claims. |
+| Build status | Native library and executable compiled with analytic boundaries and radius edits. No runtime verification or performance claims. |
 
 The archive contains source and build instructions. The native build uses `make` on a Unix host with a C11 compiler, libm and zlib development files. The outputs are `build/3daxiom` and `build/lib3daxiom.a`. The Rust wrapper has its own `Cargo.toml` and `build.rs`. There is no general image reconstruction, curvature solver or physical simulation yet.
 

@@ -27,11 +27,80 @@ pub struct Point {
 pub struct Curve(pub [Point; 4]);
 
 impl Curve {
-    /// Represent a straight segment in the same basis as every section.
+    /// Represent a straight segment as a cubic. Use Boundary::Line to retain its kind.
     pub fn line(start: Point, end: Point) -> Self {
         // SAFETY: Both arguments and the result are plain C values.
         unsafe { ffi::ax_line(start, end) }
     }
+}
+
+/// The signed fraction of a turn specifies angular correspondence.
+/// Full turns retain distinct material sides at the cut.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CircularArc {
+    pub centre: Point,
+    pub normal: Point,
+    pub start: Point,
+    pub radius: f64,
+    pub turns: f64,
+    kind: u32,
+}
+
+impl CircularArc {
+    /// Project the start hint into the plane and construct an orthonormal frame.
+    pub fn new(centre: Point, radius: f64, normal: Point, hint: Point, turns: f64)
+        -> Result<Self, Error>
+    {
+        // SAFETY: Success writes a complete frame with the arc tag.
+        unsafe { output(|out| ffi::ax_arc(centre, radius, normal, hint, turns, out)) }
+    }
+
+    pub fn length(&self) -> f64 {
+        self.radius * (std::f64::consts::TAU * self.turns.abs())
+    }
+
+    pub fn curvature(&self) -> f64 { self.radius.recip() }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Boundary {
+    Cubic(Curve),
+    Line(Point, Point),
+    Arc(CircularArc),
+}
+
+impl Boundary {
+    fn from_raw(c: Curve, form: CircularArc) -> Self {
+        match form.kind {
+            0 => Self::Cubic(c),
+            1 => Self::Line(c.0[0], c.0[3]),
+            2 => Self::Arc(form),
+            _ => unreachable!("invalid native boundary"),
+        }
+    }
+
+    fn raw(self) -> (Curve, CircularArc) {
+        // SAFETY: The zero native form selects a cubic. All fields are numeric.
+        let mut form: CircularArc = unsafe { std::mem::zeroed() };
+        match self {
+            Self::Cubic(c) => (c, form),
+            Self::Line(a, b) => {
+                form.kind = 1;
+                (Curve::line(a, b), form)
+            }
+            Self::Arc(arc) => (Curve([form.centre; 4]), arc),
+        }
+    }
+}
+
+/// A harmonic minus its endpoint chord. Zero turns denotes an empty slot.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bend {
+    pub cosine: Point,
+    pub sine: Point,
+    pub turns: f64,
 }
 
 /// Whether section edits must preserve the edges at v = 0 and v = 1.
@@ -188,6 +257,13 @@ pub enum Retained {
         interval: Interval,
         displacement: Curve,
     },
+    /// Add each chord-relative bend to the polynomial displacement.
+    AnalyticMove {
+        u: f64,
+        interval: Interval,
+        polynomial: Curve,
+        bends: [Bend; 2],
+    },
 }
 
 /// A material station on a particular accepted revision. A fresh observation
@@ -289,6 +365,7 @@ impl From<Placement> for RawPlacement {
 pub struct Profile {
     cubic: Curve,
     terms: [Term; 2],
+    bends: [Bend; 4],
 }
 
 impl Profile {
@@ -298,7 +375,12 @@ impl Profile {
     }
 
     pub fn cubic(&self) -> Option<Curve> {
-        self.terms.iter().all(|t| t.local.station == 0.0).then_some(self.cubic)
+        (self.bends[0].turns == 0.0 && self.terms.iter().all(|t| t.local.station == 0.0))
+            .then_some(self.cubic)
+    }
+
+    pub fn bends(&self) -> impl Iterator<Item = Bend> + '_ {
+        self.bends.iter().copied().filter(|b| b.turns != 0.0)
     }
 }
 
@@ -349,6 +431,8 @@ pub struct Span {
     points: [PointDecision; 2],
     reference: Reference,
     state: u64,
+    forms: [CircularArc; 2],
+    frozen: [Bend; 2],
 }
 
 impl Span {
@@ -367,8 +451,8 @@ impl Span {
         (self.reference.image != 0).then_some(self.reference)
     }
 
-    pub fn boundaries(&self) -> (Curve, Curve) {
-        (self.a, self.b)
+    pub fn boundaries(&self) -> (Boundary, Boundary) {
+        (Boundary::from_raw(self.a, self.forms[0]), Boundary::from_raw(self.b, self.forms[1]))
     }
 
     pub fn sides(&self) -> Sides {
@@ -426,6 +510,10 @@ impl Span {
                 interval,
                 target: self.value,
             }),
+            m if m == Mode::Move as u32 && self.frozen.iter().any(|b| b.turns != 0.0) =>
+                Some(Retained::AnalyticMove {
+                    u, interval, polynomial: self.value, bends: self.frozen,
+                }),
             m if m == Mode::Move as u32 => Some(Retained::Move {
                 u,
                 interval,
@@ -447,7 +535,7 @@ impl Span {
         unsafe { output(|out| ffi::ax_profile(self, section, out)) }
     }
 
-    /// Return the exact cubic or Error::NonCubic for a piecewise section.
+    /// Return the exact cubic or Error::NonCubic for a section with local or harmonic terms.
     pub fn section(&self, u: f64) -> Result<Curve, Error> {
         self.read(self.observe(u)?)
     }
@@ -504,6 +592,7 @@ struct RawContribution {
     mode: u32,
     count: u32,
     points: [RawGoal; 2],
+    forms: [CircularArc; 2],
 }
 
 /// Partial facts. A new design needs boundaries before it has a preview.
@@ -511,7 +600,9 @@ struct RawContribution {
 pub struct Contribution {
     source: Option<(u64, u64)>,
     sides: Sides,
+    /// Legacy cubic pair. Supply either this or definitions.
     pub boundaries: Option<(Curve, Curve)>,
+    pub definitions: Option<(Boundary, Boundary)>,
     pub reference: Option<Reference>,
     pub section: Option<(f64, Interval, Mode, Curve)>,
     pub points: Vec<PointGoal>,
@@ -520,7 +611,7 @@ pub struct Contribution {
 impl Contribution {
     pub fn new(sides: Sides) -> Self {
         Self {
-            source: None, sides, boundaries: None, reference: None,
+            source: None, sides, boundaries: None, definitions: None, reference: None,
             section: None, points: Vec::new(),
         }
     }
@@ -532,7 +623,12 @@ impl Contribution {
         c.id = id;
         c.source_state = self.source.map_or(0, |(_, state)| state);
         c.lock_sides = (self.sides == Sides::Locked) as u32;
-        if let Some((a, b)) = self.boundaries {
+        if let Some((a, b)) = self.definitions {
+            if self.boundaries.is_some() { return Err(Error::Invalid); }
+            c.boundaries = 1;
+            (c.a, c.forms[0]) = a.raw();
+            (c.b, c.forms[1]) = b.raw();
+        } else if let Some((a, b)) = self.boundaries {
             c.boundaries = 1;
             c.a = a;
             c.b = b;
@@ -806,6 +902,12 @@ impl Session {
         }
     }
 
+    /// Change the radius of one observed boundary in the accepted revision.
+    pub fn radius(&self, boundary: Section, radius: f64) -> Result<Proposal, Error> {
+        // SAFETY: The handle is checked against the live span before writing.
+        unsafe { output(|out| ffi::ax_radius(&self.current, boundary, radius, out)) }
+    }
+
     /// Preview new boundaries under the current keep or move decision.
     pub fn replace_boundaries(&self, a: Curve, b: Curve) -> Result<Proposal, Error> {
         // SAFETY: Success writes one proposal separate from the live span.
@@ -894,7 +996,7 @@ impl fmt::Display for Error {
             Self::Occupied => "this evaluator supports two points and one section",
             Self::Numeric => "numeric range or conditioning limit",
             Self::Exhausted => "the span identity or revision space is exhausted",
-            Self::NonCubic => "use a continuous profile for this piecewise section",
+            Self::NonCubic => "use a continuous profile for this section",
             Self::Overlap => "independent points on a retained section are unsupported",
             Self::Ambiguous => "select the retained property to change",
             Self::Redundant => "the same point decision was supplied twice",
@@ -956,7 +1058,7 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 // Mirrors include/axiom.h. C output fields use integer tags, never Rust enums.
 mod ffi {
     use super::{
-        c_int, Curve, Pixel, Point, Profile, Proposal, RawContribution, RawOrigin, RawPlacement, Reference,
+        c_int, CircularArc, Curve, Pixel, Point, Profile, Proposal, RawContribution, RawOrigin, RawPlacement, Reference,
         Response, Section, Span,
     };
 
@@ -966,6 +1068,10 @@ mod ffi {
         ) -> c_int;
         pub fn ax_reference(span: *const Span, reference: Reference, out: *mut Proposal) -> c_int;
         pub fn ax_project(reference: *const Reference, point: Point, out: *mut Pixel) -> c_int;
+        pub fn ax_arc(centre: Point, radius: f64, normal: Point, hint: Point,
+                      turns: f64, out: *mut CircularArc) -> c_int;
+        pub fn ax_radius(span: *const Span, boundary: Section, radius: f64,
+                         out: *mut Proposal) -> c_int;
         pub fn ax_line(start: Point, end: Point) -> Curve;
         pub fn ax_create(id: u64, a: Curve, b: Curve, locked: c_int, out: *mut Span) -> c_int;
         pub fn ax_observe(span: *const Span, u: f64, out: *mut Section) -> c_int;
