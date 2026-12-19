@@ -32,6 +32,7 @@ int ax_restore(AxSpan *s) {
 const char *ax_error(int status) {
     switch (status) {
     case AX_OK:        return "ok";
+    case AX_CYLINDRICAL: return "the result must stay cylindrical. Edit the shared dimensions or change cylinder mode";
     case AX_REPLACE:   return "explicit replacement required for a retained decision or wider permission";
     case AX_DEPENDENCY:return "the selected relationship needs its original camera and guide";
     case AX_INCOMPLETE: return "supply both oriented boundaries before realisation";
@@ -166,9 +167,28 @@ static AxCurve polynomial(AxCurve c, AxForm f) {
     return ax_line(start, end);
 }
 
+static AxForm cylinder_section(const AxSpan *s, double u) {
+    AxForm f = s->forms[0];
+    f.centre = ax_add(f.centre, ax_mul(f.normal, u*s->cylinder.height));
+    return f;
+}
+
+AxForm ax_boundary_form(const AxSpan *s, unsigned index) {
+    if (!s || index > 1) return (AxForm){0};
+    return s->cylinder.mode ? cylinder_section(s, index) : s->forms[index];
+}
+
+/* A shared angular law contributes once with unit weight at every u.
+   The signed height enters only through the translated chord. */
+static double arc_weight(const AxSpan *s, int i, double u) {
+    if (s->cylinder.mode) return i == 0;
+    return i ? u : 1-u;
+}
+
 /* Only the polynomial component participates in endpoint constraints.
    Every remaining term vanishes identically at both sides. */
 static AxCurve base(const AxSpan *s, double u) {
+    if (s->cylinder.mode) return polynomial(s->a, cylinder_section(s,u));
     if (u == 1) return polynomial(s->b, s->forms[1]);
     AxCurve a = polynomial(s->a, s->forms[0]);
     if (u == 0) return a;
@@ -188,8 +208,9 @@ static AxPoint add_bend(AxPoint x, AxBend b, double v) {
 
 static AxPoint base_point(const AxSpan *s, double u, double v) {
     AxPoint x = at(base(s,u), v);
-    x = add_bend(x, bend(s->forms[0], 1-u), v);
-    return add_bend(x, bend(s->forms[1], u), v);
+    for (int i = 0; i < 2; ++i)
+        x = add_bend(x, bend(s->forms[i], arc_weight(s,i,u)), v);
+    return x;
 }
 
 static AxCurve difference(AxCurve target, AxCurve source) {
@@ -207,8 +228,8 @@ static void section_value(AxSpan *next, const AxSpan *source, AxCurve target) {
     double a = next->region.station;
     int move = next->mode == AX_MOVE;
     next->value = move ? difference(target, base(source, a)) : target;
-    next->frozen[0] = bend(source->forms[0], move ? -(1-a) : 0);
-    next->frozen[1] = bend(source->forms[1], move ? -a : 0);
+    for (int i = 0; i < 2; ++i)
+        next->frozen[i] = bend(source->forms[i], move ? -arc_weight(source,i,a) : 0);
 }
 
 static int valid_region(AxRegion r) {
@@ -305,6 +326,20 @@ static int validate_point(const AxPointDecision *p) {
     return bounded(p->value) ? AX_OK : AX_NUMERIC;
 }
 
+static int check_base(const AxSpan *s) {
+    if (s->cylinder.mode) {
+        if (s->cylinder.mode > AX_CYLINDER_REQUIRED || s->forms[0].kind != AX_ARC ||
+            s->forms[1].kind != AX_CUBIC || !isfinite(s->cylinder.height) ||
+            !s->cylinder.height) return AX_INVALID;
+    } else if (s->cylinder.height != 0) return AX_INVALID;
+    for (int i = 0; i < 2; ++i) {
+        int status = check_form(ax_boundary_form(s, i));
+        if (status != AX_OK) return status;
+        if (!valid_curve(base(s,i))) return AX_NUMERIC;
+    }
+    return AX_OK;
+}
+
 int ax_validate(const AxSpan *s) {
     if (!s || !s->id || !s->revision || s->lock_sides > 1 || s->mode > AX_MOVE)
         return AX_INVALID;
@@ -312,14 +347,14 @@ int ax_validate(const AxSpan *s) {
         int status = ax_check_reference(&s->reference);
         if (status != AX_OK) return status;
     }
+    int base_status = check_base(s);
+    if (base_status != AX_OK) return base_status;
+    int required = s->cylinder.mode == AX_CYLINDER_REQUIRED;
     for (int i = 0; i < 2; ++i) {
-        int status = check_form(s->forms[i]);
-        if (status != AX_OK) return status;
         AxBend b = s->frozen[i];
         if (b.turns && (s->mode != AX_MOVE || !unit(b.turns) ||
             !bounded(b.cosine) || !bounded(b.sine))) return AX_INVALID;
     }
-    if (!valid_curve(base(s,0)) || !valid_curve(base(s,1))) return AX_NUMERIC;
     int guided = 0;
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = s->points+i;
@@ -335,6 +370,7 @@ int ax_validate(const AxSpan *s) {
             if (p->origin.kind != AX_DESIGN || p->origin.source != s->reference.guide)
                 return AX_BOUND;
         }
+        if (required && !same_point(residual(s,p), (AxPoint){0})) return AX_CYLINDRICAL;
         if (i && (!s->points[i-1].mode || !earlier(p-1, p))) return AX_INVALID;
         if (s->mode && s->region.station == p->u.station) return AX_OVERLAP;
     }
@@ -353,6 +389,12 @@ int ax_validate(const AxSpan *s) {
     if (s->mode == AX_NONE) return AX_OK;
     if (!valid_region(s->region)) return AX_INVALID;
     if (!valid_curve(s->value)) return AX_NUMERIC;
+    if (required) {
+        /* A cubic target cannot coincide with a nondegenerate arc.
+           A retained zero displacement leaves the cylinder unchanged. */
+        if (s->mode != AX_MOVE || s->frozen[0].turns || s->frozen[1].turns ||
+            !same_curve(&s->value, &(AxCurve){0})) return AX_CYLINDRICAL;
+    }
     if (s->lock_sides) {
         const AxPoint zero = {0, 0, 0};
         AxCurve d = displacement(s);
@@ -472,9 +514,9 @@ static AxProfile profile_at(const AxSpan *s, double u) {
     double influence = s->mode ? weight(ax_section_support(s), u) : 0;
     AxProfile result = {.cubic=section_at(s, u, influence)};
     for (int i = 0; i < 2; ++i) {
-        double coeff = i ? u : 1-u;
+        double coeff = arc_weight(s,i,u);
         if (s->mode == AX_KEEP)
-            coeff -= influence * (i ? s->region.station : 1-s->region.station);
+            coeff -= influence * arc_weight(s,i,s->region.station);
         append_bend(&result, bend(s->forms[i], coeff));
         if (influence && s->frozen[i].turns) {
             AxBend b = s->frozen[i];
@@ -731,6 +773,7 @@ int ax_place_pair(const AxSpan *s, const AxPlacement pair[2], AxProposal *out) {
 int ax_contribute(const AxSpan *s, const AxContribution *c, AxProposal *out) {
     if (!c || !out || !c->id || c->count > AX_POINTS || c->boundaries > 1 ||
         c->mode > AX_MOVE || c->lock_sides > 1) return AX_INVALID;
+    if (!c->boundaries && (c->cylinder.mode || c->cylinder.height)) return AX_INVALID;
     AxSpan next = {0};
     if (s) {
         if (s->state != c->source_state || c->id != s->id || ax_is_preview(s))
@@ -747,14 +790,15 @@ int ax_contribute(const AxSpan *s, const AxContribution *c, AxProposal *out) {
         next.lock_sides = c->lock_sides;
     }
     if (c->boundaries) {
+        if (next.cylinder.mode == AX_CYLINDER_REQUIRED &&
+            c->cylinder.mode != AX_CYLINDER_REQUIRED) return AX_CYLINDRICAL;
         next.a = c->a;
         next.b = c->b;
-        for (int i = 0; i < 2; ++i) {
-            int status = check_form(c->forms[i]);
-            if (status != AX_OK) return status;
-            next.forms[i] = c->forms[i];
-        }
-        if (!valid_curve(base(&next,0)) || !valid_curve(base(&next,1))) return AX_NUMERIC;
+        next.forms[0] = c->forms[0];
+        next.forms[1] = c->forms[1];
+        next.cylinder = c->cylinder;
+        int status = check_base(&next);
+        if (status != AX_OK) return status;
     }
     if (c->reference.image || c->reference.guide) {
         int status = ax_check_reference(&c->reference);
@@ -845,23 +889,37 @@ int ax_through(const AxSpan *s, AxSection ref, uint32_t mode, double v,
 }
 
 int ax_boundaries(const AxSpan *s, AxCurve a, AxCurve b, AxProposal *out) {
-    int status = ax_validate(s);
-    if (status != AX_OK) return status;
-    AxSpan next = *s;
-    next.a = a;
-    next.b = b;
-    next.forms[0] = next.forms[1] = (AxForm){0};
-    return propose(s, next, out);
+    if (!s) return AX_INVALID;
+    AxContribution c = {.id=s->id, .source_state=s->state, .boundaries=1, .a=a, .b=b};
+    return ax_contribute(s, &c, out);
 }
 
-int ax_radius(const AxSpan *s, AxSection boundary, double radius, AxProposal *out) {
-    int status = resolve(s, boundary);
+int ax_radius(const AxSpan *s, AxSection observed, double radius, AxProposal *out) {
+    int status = resolve(s, observed);
     if (status != AX_OK) return status;
-    if (boundary.u != 0 && boundary.u != 1) return AX_INVALID;
-    int side = boundary.u == 1;
+    if (!s->cylinder.mode && observed.u != 0 && observed.u != 1) return AX_INVALID;
+    int side = !s->cylinder.mode && observed.u == 1;
     if (s->forms[side].kind != AX_ARC) return AX_INVALID;
     AxSpan next = *s;
     next.forms[side].radius = radius;
+    return propose(s, next, out);
+}
+
+int ax_height(const AxSpan *s, AxSection observed, double height, AxProposal *out) {
+    int status = resolve(s, observed);
+    if (status != AX_OK) return status;
+    if (!s->cylinder.mode) return AX_INVALID;
+    AxSpan next = *s;
+    next.cylinder.height = height;
+    return propose(s, next, out);
+}
+
+int ax_cylinder_mode(const AxSpan *s, AxSection observed, uint32_t mode, AxProposal *out) {
+    int status = resolve(s, observed);
+    if (status != AX_OK) return status;
+    if (!s->cylinder.mode || !mode) return AX_INVALID;
+    AxSpan next = *s;
+    next.cylinder.mode = mode;
     return propose(s, next, out);
 }
 
@@ -908,7 +966,9 @@ static void include_region(AxExtent *box, AxRegion u, double low, double high) {
 /* Check both directions. An unchanged decision may have acquired a
    different response because a neighbour appeared or disappeared. */
 static int same_boundaries(const AxSpan *a, const AxSpan *b) {
-    for (int i = 0; i < 2; ++i) {
+    if (a->cylinder.height != b->cylinder.height) return 0;
+    int count = a->cylinder.mode ? 1 : 2;
+    for (int i = 0; i < count; ++i) {
         AxForm f = a->forms[i], g = b->forms[i];
         if (f.kind != g.kind) return 0;
         if (f.kind == AX_ARC) {
@@ -982,6 +1042,7 @@ static int same_source(const AxSpan *a, const AxSpan *b) {
     if (a->state != b->state || a->id != b->id || a->revision != b->revision ||
         !same_reference(&a->reference, &b->reference) ||
         a->mode != b->mode || a->lock_sides != b->lock_sides ||
+        a->cylinder.mode != b->cylinder.mode ||
         !same_boundaries(a,b) || !same_frozen(a,b)) return 0;
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = a->points+i, *q = b->points+i;

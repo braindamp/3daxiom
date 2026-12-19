@@ -63,6 +63,30 @@ impl CircularArc {
     pub fn curvature(&self) -> f64 { self.radius.recip() }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum CylinderMode {
+    /// Local responses may change the surface.
+    Base = 1,
+    /// Every retained decision must leave the result cylindrical.
+    Required = 2,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cylinder {
+    pub rim: CircularArc,
+    /// Signed axial separation in millimetres, along the rim normal.
+    pub height: f64,
+    pub mode: CylinderMode,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct RawCylinder {
+    height: f64,
+    mode: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Boundary {
     Cubic(Curve),
@@ -433,6 +457,7 @@ pub struct Span {
     state: u64,
     forms: [CircularArc; 2],
     frozen: [Bend; 2],
+    cylinder: RawCylinder,
 }
 
 impl Span {
@@ -451,8 +476,22 @@ impl Span {
         (self.reference.image != 0).then_some(self.reference)
     }
 
+    /// The defining cylinder, including ownership of the shared radius.
+    pub fn cylinder(&self) -> Option<Cylinder> {
+        let mode = match self.cylinder.mode {
+            0 => return None,
+            1 => CylinderMode::Base,
+            2 => CylinderMode::Required,
+            _ => unreachable!("invalid native cylinder mode"),
+        };
+        Some(Cylinder { rim: self.forms[0], height: self.cylinder.height, mode })
+    }
+
+    /// Boundary snapshots. Use cylinder() to preserve a shared definition.
     pub fn boundaries(&self) -> (Boundary, Boundary) {
-        (Boundary::from_raw(self.a, self.forms[0]), Boundary::from_raw(self.b, self.forms[1]))
+        // SAFETY: A valid span and the index of the opposite rim.
+        let b = unsafe { ffi::ax_boundary_form(self, 1) };
+        (Boundary::from_raw(self.a, self.forms[0]), Boundary::from_raw(self.b, b))
     }
 
     pub fn sides(&self) -> Sides {
@@ -593,6 +632,7 @@ struct RawContribution {
     count: u32,
     points: [RawGoal; 2],
     forms: [CircularArc; 2],
+    cylinder: RawCylinder,
 }
 
 /// Partial facts. A new design needs boundaries before it has a preview.
@@ -600,9 +640,10 @@ struct RawContribution {
 pub struct Contribution {
     source: Option<(u64, u64)>,
     sides: Sides,
-    /// Legacy cubic pair. Supply either this or definitions.
+    /// Supply at most one of boundaries, definitions and cylinder.
     pub boundaries: Option<(Curve, Curve)>,
     pub definitions: Option<(Boundary, Boundary)>,
+    pub cylinder: Option<Cylinder>,
     pub reference: Option<Reference>,
     pub section: Option<(f64, Interval, Mode, Curve)>,
     pub points: Vec<PointGoal>,
@@ -612,7 +653,7 @@ impl Contribution {
     pub fn new(sides: Sides) -> Self {
         Self {
             source: None, sides, boundaries: None, definitions: None, reference: None,
-            section: None, points: Vec::new(),
+            cylinder: None, section: None, points: Vec::new(),
         }
     }
 
@@ -623,7 +664,14 @@ impl Contribution {
         c.id = id;
         c.source_state = self.source.map_or(0, |(_, state)| state);
         c.lock_sides = (self.sides == Sides::Locked) as u32;
-        if let Some((a, b)) = self.definitions {
+        if let Some(cylinder) = self.cylinder {
+            if self.definitions.is_some() || self.boundaries.is_some() {
+                return Err(Error::Invalid);
+            }
+            c.boundaries = 1;
+            c.forms[0] = cylinder.rim;
+            c.cylinder = RawCylinder { height: cylinder.height, mode: cylinder.mode as u32 };
+        } else if let Some((a, b)) = self.definitions {
             if self.boundaries.is_some() { return Err(Error::Invalid); }
             c.boundaries = 1;
             (c.a, c.forms[0]) = a.raw();
@@ -790,7 +838,7 @@ impl Session {
         &self.current
     }
 
-    /// Both boundaries can be observed. Only interior sections are editable.
+    /// Observe either rim or an interior section of the accepted span.
     pub fn observe(&self, u: f64) -> Result<Section, Error> {
         self.current.observe(u)
     }
@@ -902,10 +950,21 @@ impl Session {
         }
     }
 
-    /// Change the radius of one observed boundary in the accepted revision.
-    pub fn radius(&self, boundary: Section, radius: f64) -> Result<Proposal, Error> {
+    /// Change a shared cylinder radius or one independent arc radius.
+    pub fn radius(&self, observed: Section, radius: f64) -> Result<Proposal, Error> {
         // SAFETY: The handle is checked against the live span before writing.
-        unsafe { output(|out| ffi::ax_radius(&self.current, boundary, radius, out)) }
+        unsafe { output(|out| ffi::ax_radius(&self.current, observed, radius, out)) }
+    }
+
+    /// Keep the first rim fixed and change the signed axial separation.
+    pub fn height(&self, observed: Section, height: f64) -> Result<Proposal, Error> {
+        // SAFETY: The native call validates the observation and writes one proposal.
+        unsafe { output(|out| ffi::ax_height(&self.current, observed, height, out)) }
+    }
+
+    pub fn cylinder_mode(&self, observed: Section, mode: CylinderMode) -> Result<Proposal, Error> {
+        // SAFETY: Only a checked mode and a revision-bound observation are passed.
+        unsafe { output(|out| ffi::ax_cylinder_mode(&self.current, observed, mode as u32, out)) }
     }
 
     /// Preview new boundaries under the current keep or move decision.
@@ -984,6 +1043,7 @@ pub enum Error {
     Incomplete,
     Replace,
     Dependency,
+    Cylindrical,
     Unknown(c_int),
 }
 
@@ -1010,6 +1070,7 @@ impl fmt::Display for Error {
             Self::Incomplete => "creation needs both oriented boundaries",
             Self::Replace => "explicit replacement required",
             Self::Dependency => "the selected relationship needs its original camera and guide",
+            Self::Cylindrical => "the result must stay cylindrical. Edit the dimensions or cylinder mode",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -1040,6 +1101,7 @@ fn check(status: c_int) -> Result<(), Error> {
         18 => Error::Incomplete,
         19 => Error::Replace,
         20 => Error::Dependency,
+        21 => Error::Cylindrical,
         code => Error::Unknown(code),
     })
 }
@@ -1070,8 +1132,13 @@ mod ffi {
         pub fn ax_project(reference: *const Reference, point: Point, out: *mut Pixel) -> c_int;
         pub fn ax_arc(centre: Point, radius: f64, normal: Point, hint: Point,
                       turns: f64, out: *mut CircularArc) -> c_int;
-        pub fn ax_radius(span: *const Span, boundary: Section, radius: f64,
+        pub fn ax_boundary_form(span: *const Span, index: std::os::raw::c_uint) -> CircularArc;
+        pub fn ax_radius(span: *const Span, observed: Section, radius: f64,
                          out: *mut Proposal) -> c_int;
+        pub fn ax_height(span: *const Span, observed: Section, height: f64,
+                         out: *mut Proposal) -> c_int;
+        pub fn ax_cylinder_mode(span: *const Span, observed: Section, mode: u32,
+                                out: *mut Proposal) -> c_int;
         pub fn ax_line(start: Point, end: Point) -> Curve;
         pub fn ax_create(id: u64, a: Curve, b: Curve, locked: c_int, out: *mut Span) -> c_int;
         pub fn ax_observe(span: *const Span, u: f64, out: *mut Section) -> c_int;

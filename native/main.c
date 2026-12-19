@@ -44,6 +44,8 @@ typedef struct {
 static const char help[] =
     "ok help mm | line NAME X Y Z X Y Z | cubic NAME (X Y Z)x4"
     " | arc NAME CX CY CZ R NX NY NZ HX HY HZ TURNS | radius HANDLE R"
+    " | cylinder ID ARC H [base|required] [locked|free] | cylinder ARC H [base|required]"
+    " | height HANDLE H | cylinder-mode HANDLE base|required"
     " | span ID A B [locked|free] | section U | point U V | snapshot NAME HANDLE"
     " | keep|move HANDLE CURVE [LEFT RIGHT] | keep|move HANDLE X Y Z [LEFT RIGHT]"
     " | active [1|2|section] | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [local V0 V1] [from KIND ID] [holding HANDLE]"
@@ -73,10 +75,10 @@ static const char *core_error(int status)
         [AX_NO_CAMERA] = "no_camera", [AX_BEHIND] = "behind", [AX_NO_GUIDE] = "no_guide",
         [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound",
         [AX_INCOMPLETE] = "incomplete", [AX_REPLACE] = "replace",
-        [AX_DEPENDENCY] = "dependency"
+        [AX_DEPENDENCY] = "dependency", [AX_CYLINDRICAL] = "cylindrical"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_DEPENDENCY) return "geometry_error";
+    if (status <= AX_OK || status > AX_CYLINDRICAL) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -165,7 +167,33 @@ static int boundaries(const Session *s, char **names, AxContribution *c)
     c->b = b->curve;
     c->forms[0] = a->form;
     c->forms[1] = b->form;
+    c->cylinder = (AxCylinder){0};
     return 1;
+}
+
+static uint32_t cylinder_mode(const char *token)
+{
+    if (!strcmp(token, "base")) return AX_CYLINDER_BASE;
+    if (!strcmp(token, "required")) return AX_CYLINDER_REQUIRED;
+    return 0;
+}
+
+static const char *cylinder(const Session *s, int n, char **args, AxContribution *c)
+{
+    if (n != 2 && n != 3) return "syntax";
+    const Named *rim = curve(s, args[0]);
+    if (!rim) return "unknown_curve";
+    if (rim->form.kind != AX_ARC) return "arc_required";
+    double height;
+    if (!number(args[1], &height) || !height) return "invalid_height";
+    uint32_t mode = n == 3 ? cylinder_mode(args[2]) : AX_CYLINDER_BASE;
+    if (!mode) return "syntax";
+    c->boundaries = 1;
+    c->a = c->b = (AxCurve){0};
+    c->forms[0] = rim->form;
+    c->forms[1] = (AxForm){0};
+    c->cylinder = (AxCylinder){height, mode};
+    return NULL;
 }
 
 static const char *define(Session *s, int n, char **a)
@@ -222,13 +250,18 @@ static const char *start(Session *s, int n, char **a)
         int ok = ax_load(f, &span);
         if (fclose(f) != 0 || !ok) return "load_failed";
     } else {
-        if (n != 4 && n != 5) return "syntax";
-        int locked = n == 5 && !strcmp(a[4], "locked");
-        if (n == 5 && !locked && strcmp(a[4], "free")) return "syntax";
+        int shared = !strcmp(a[0], "cylinder");
+        if (n < 4 || n > 5+shared) return "syntax";
+        int locked = n > 4 && !strcmp(a[n-1], "locked");
+        if (locked || (n > 4 && !strcmp(a[n-1], "free"))) --n;
+        if (!shared && n != 4) return "syntax";
         uint64_t id;
         if (!integer(a[1], &id) || !id) return "invalid_id";
         AxContribution c = {.id=id, .lock_sides=(uint32_t)locked};
-        if (!boundaries(s, a+2, &c)) return "unknown_curve";
+        if (shared) {
+            const char *error = cylinder(s, n-2, a+2, &c);
+            if (error) return error;
+        } else if (!boundaries(s, a+2, &c)) return "unknown_curve";
         span = (AxSpan){0};
         int rc = ax_contribute(NULL, &c, &s->proposal);
         if (rc == AX_OK) rc = ax_accept(&span, &s->proposal);
@@ -293,8 +326,17 @@ static void describe_point(const AxSpan *s, unsigned i)
     if (amplification > 1) printf(" warning amplified");
 }
 
+static void describe_cylinder(const AxSpan *s)
+{
+    if (!s->cylinder.mode) return;
+    printf(" cylinder %s base_radius_mm %.17g shared both_rims signed_height_mm %.17g",
+           s->cylinder.mode == AX_CYLINDER_REQUIRED ? "required" : "base",
+           s->forms[0].radius, s->cylinder.height);
+}
+
 static void describe(const AxSpan *s)
 {
+    describe_cylinder(s);
     const AxReference *ref = &s->reference;
     if (ref->image) {
         printf(" image %" PRIu64 " size %" PRIu32 " %" PRIu32, ref->image, ref->width, ref->height);
@@ -314,7 +356,7 @@ static void describe(const AxSpan *s)
 static void describe_boundary(const AxSpan *span, double u)
 {
     if (u != 0 && u != 1) return;
-    AxForm f = span->forms[u == 1];
+    AxForm f = ax_boundary_form(span, u == 1);
     if (f.kind == AX_LINE) printf(" boundary line");
     if (f.kind != AX_ARC) return;
     printf(" boundary arc centre");
@@ -394,7 +436,9 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
         if (pick && choice) {
             printf(" select via adopt");
         } else if (pick) {
-            if ((u == 0 || u == 1) && span->forms[u == 1].kind == AX_ARC)
+            if (span->cylinder.mode == AX_CYLINDER_REQUIRED)
+                printf(" control radius height");
+            else if ((u == 0 || u == 1) && ax_boundary_form(span, u == 1).kind == AX_ARC)
                 printf(" control radius");
             else if (u == 0 || u == 1 || v == 0 || v == 1) printf(" control protected");
             else if (retained(span, u, v)) printf(" control current");
@@ -402,7 +446,7 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
             else if (span->points[1].mode) printf(" control occupied use active");
             else printf(" control available");
         }
-    } else if ((u != 0 && u != 1) || span->forms[u == 1].kind != AX_ARC) {
+    } else if ((u != 0 && u != 1) || ax_boundary_form(span, u == 1).kind != AX_ARC) {
         printf(" cubic");
         for (int i = 0; i < 4; ++i) print_point(profile.cubic.p[i]);
         for (int i = 0; i < AX_BENDS && profile.bends[i].turns; ++i) {
@@ -420,6 +464,7 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
         }
     }
     describe_boundary(span, u);
+    describe_cylinder(span);
     putchar('\n');
     return NULL;
 }
@@ -734,6 +779,9 @@ static const char *contribute(Session *s, int n, char **a)
             s->draft_guide = 0;
         }
         return error;
+    } else if (!strcmp(cmd, "cylinder")) {
+        const char *error = cylinder(s, n-1, a+1, c);
+        if (error) return error;
     } else if (!strcmp(cmd, "boundaries")) {
         if (n != 3) return "syntax";
         if (!boundaries(s, a+1, c)) return "unknown_curve";
@@ -806,19 +854,34 @@ static const char *propose(Session *s, int n, char **a)
             rc = ax_release_at(&s->span, h->section, h->has_v ? h->v : 0, &s->proposal);
         } else return "syntax";
         if (rc != AX_OK) return core_error(rc);
-    } else if (!strcmp(a[0], "boundaries")) {
-        if (n != 3) return "syntax";
+    } else if (!strcmp(a[0], "boundaries") || !strcmp(a[0], "cylinder")) {
         AxContribution c = {.id=s->span.id, .source_state=s->span.state};
-        if (!boundaries(s, a+1, &c)) return "unknown_curve";
+        if (!strcmp(a[0], "cylinder")) {
+            const char *error = cylinder(s, n-1, a+1, &c);
+            if (error) return error;
+        } else {
+            if (n != 3) return "syntax";
+            if (!boundaries(s, a+1, &c)) return "unknown_curve";
+        }
         int rc = ax_contribute(&s->span, &c, &s->proposal);
         if (rc != AX_OK) return core_error(rc);
-    } else if (!strcmp(a[0], "radius")) {
+    } else if (!strcmp(a[0], "radius") || !strcmp(a[0], "height") ||
+               !strcmp(a[0], "cylinder-mode")) {
         if (n != 3) return "syntax";
         const Observation *h = lookup(s, a[1]);
         if (!h) return "unknown_handle";
-        double radius;
-        if (!number(a[2], &radius)) return "invalid_parameter";
-        int rc = ax_radius(&s->span, h->section, radius, &s->proposal);
+        int rc;
+        if (!strcmp(a[0], "cylinder-mode")) {
+            uint32_t mode = cylinder_mode(a[2]);
+            if (!mode) return "syntax";
+            rc = ax_cylinder_mode(&s->span, h->section, mode, &s->proposal);
+        } else {
+            double value;
+            if (!number(a[2], &value)) return "invalid_parameter";
+            rc = !strcmp(a[0], "radius")
+                ? ax_radius(&s->span, h->section, value, &s->proposal)
+                : ax_height(&s->span, h->section, value, &s->proposal);
+        }
         if (rc != AX_OK) return core_error(rc);
     } else {
         int point = !strcmp(a[0], "align") || !strcmp(a[0], "rebind") ||
@@ -934,7 +997,8 @@ static const char *command(Session *s, int n, char **a)
     if (!strcmp(cmd, "line") || !strcmp(cmd, "arc") || !strcmp(cmd, "cubic") || !strcmp(cmd, "snapshot"))
         return define(s, n, a);
     if (!strcmp(cmd, "begin") || s->draft.id) return contribute(s, n, a);
-    if (!strcmp(cmd, "span") || !strcmp(cmd, "load")) return start(s, n, a);
+    if (!strcmp(cmd, "span") || !strcmp(cmd, "load") ||
+        (!s->span.id && !strcmp(cmd, "cylinder"))) return start(s, n, a);
     if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard") || !strcmp(cmd, "use"))
         return decide(s, n, a);
     if (!strcmp(cmd, "preview")) return output(s, n, a);
@@ -976,6 +1040,7 @@ static const char *command(Session *s, int n, char **a)
         !strcmp(cmd, "keep-point") || !strcmp(cmd, "move-point") ||
         !strcmp(cmd, "align") || !strcmp(cmd, "rebind") ||
         !strcmp(cmd, "complete") || !strcmp(cmd, "radius") ||
+        !strcmp(cmd, "cylinder") || !strcmp(cmd, "height") || !strcmp(cmd, "cylinder-mode") ||
         !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
     if (!strcmp(cmd, "compare") || !strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
         !strcmp(cmd, "view")) return output(s, n, a);

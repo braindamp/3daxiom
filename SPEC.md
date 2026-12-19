@@ -22,6 +22,18 @@ The polynomial component of an arc is its endpoint chord. Each additional `bend`
 
 The sign of the sweep is carried by B. This is the [analytic section law](GEOMETRY.md#keep-the-response-mathematics) with the linear part grouped into the cubic. Both endpoints vanish in each bend. A whole-section Move freezes the negative weighted bends of its original base along with its polynomial displacement. Keep derives them from the current boundaries. The same point rules apply to the complete function.
 
+## Shared cylindrical base
+
+`cylinder ID ARC H [base|required] [locked|free]` creates a span from one named arc and a nonzero signed height in millimetres. Use `cylinder ARC H [base|required]` in a draft or to propose a replacement base. The first rim fixes the origin, normal, radius, start direction and signed sweep. Each base section is that arc translated by uH along its normal. Partial sweeps and cut full turns use the same law. Only explicit creation of a shared definition links the rims.
+
+Any current point or section handle on a cylinder addresses its dimensions. `radius HANDLE R` changes the shared radius of both rims. `height HANDLE H` moves the opposite rim while keeping the first fixed. Proposals and observations report the shared scope and base dimensions. These dimensions can differ from measurements on a locally deformed section.
+
+- `base` is the default. Keep, Move and guide responses apply to the cylindrical base.
+- `required` preserves the cylindrical result. The current evaluator admits points with zero residual and a zero whole-section displacement. A change that would need a deformation returns AX_CYLINDRICAL. This includes a dimension edit that conflicts with a retained position.
+- `cylinder-mode HANDLE base|required` proposes a change of requirement with all current decisions in place. Explicitly relax a required cylinder before replacing it with independent boundaries.
+
+In C set `AxContribution.boundaries` to 1, set `forms[0]` to the defining arc and supply `cylinder.height` and `cylinder.mode`. Leave the second form zero. Read the derived rims with `ax_boundary_form`. Rust exposes `Contribution::cylinder` and `Span::cylinder`. Reusing two boundary snapshots as a pair creates independent owners.
+
 ## Whole-section decisions
 
 At station a the base section is the pointwise interpolation F(a) between A and B. One interior section can be controlled. Its influence is zero outside a named interval [l,r] with 0 ≤ l < a < r ≤ 1. The [weight function](GEOMETRY.md#specify-the-freedom-once) is evaluated continuously, independently of display samples.
@@ -116,6 +128,8 @@ The accepted span is a value. An edit creates a proposal holding its source and 
 Report invalid input, stale reference, protected property, occupied station, numeric limitation and revision exhaustion separately. An unsupported combination implies nothing about the feasibility of the shape. A surface can be finite and still fold, intersect itself or have no enclosed volume. The engine makes no solid or manufacturing guarantee.
 
 ## What crosses a session boundary
+
+Version 8 records the cylinder mode. A shared definition stores one framed arc and signed height. Independent pairs keep both definitions. Versions 1–7 always load as independent pairs. Rebuild consumers of AxSpan and AxContribution.
 
 Version 7 tags each boundary and stores only its defining data. A line stores endpoints. A circular arc stores its frame, centre, radius and signed turns. A whole-section Move includes two optional frozen bends. The reader accepts versions 1–6 as cubic boundaries without inferring their construction.
 

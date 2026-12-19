@@ -19,7 +19,7 @@
 | [Session adapter](native/main.c) and [persistence](native/document.c) | Joint contributions, revision-bound observations, [selectable alternatives](SPEC.md#alternatives-and-selective-acceptance) and saved definitions |
 | [CPU inspection](native/view.c) | PNG views, approximate picking, OBJ export and calibrated SVG comparison |
 | [Rust library](src/lib.rs) | Typed interface over the same C geometry. Source written, Rust toolchain unavailable in the build workspace. |
-| Build status | Native library and executable compiled with analytic boundaries and radius edits. No runtime verification or performance claims. |
+| Build status | Native compilation through independent arcs. [Shared cylindrical bases](SPEC.md#shared-cylindrical-base) implemented in source, compilation pending. No runtime verification or performance claims. |
 
 The archive contains source and build instructions. The native build uses `make` on a Unix host with a C11 compiler, libm and zlib development files. The outputs are `build/3daxiom` and `build/lib3daxiom.a`. The Rust wrapper has its own `Cargo.toml` and `build.rs`. There is no general image reconstruction, curvature solver or physical simulation yet.
 

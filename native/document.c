@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char header[] = "3daxiom 7 mm";
+static const char header[] = "3daxiom 8 mm";
 static const char *const modes[] = {"none", "keep", "move", "guide"};
 
 static int write_curve(FILE *file, const char *label, const AxCurve *curve)
@@ -67,9 +67,12 @@ int ax_save(FILE *file, const AxSpan *span)
         return 0;
     if (fprintf(file, "%s\nid %" PRIu64 "\nrevision %" PRIu64 "\n",
                 header, span->id, span->revision) < 0 ||
-        !write_boundary(file, "a", span->a, span->forms[0]) ||
-        !write_boundary(file, "b", span->b, span->forms[1]) ||
-        fprintf(file, "lock_sides %" PRIu32 "\nmode %s\n",
+        fprintf(file, "cylinder %" PRIu32 "\n", span->cylinder.mode) < 0 ||
+        !write_boundary(file, "a", span->a, span->forms[0])) return 0;
+    if (span->cylinder.mode) {
+        if (fprintf(file, "height %.17g\n", span->cylinder.height) < 0) return 0;
+    } else if (!write_boundary(file, "b", span->b, span->forms[1])) return 0;
+    if (fprintf(file, "lock_sides %" PRIu32 "\nmode %s\n",
                 span->lock_sides, modes[span->mode]) < 0)
         return 0;
     if (span->mode != AX_NONE) {
@@ -282,15 +285,23 @@ int ax_load(FILE *file, AxSpan *out)
     int legacy = !strcmp(line, "3daxiom 1 mm");
     int v2 = !strcmp(line, "3daxiom 2 mm");
     int v3 = !strcmp(line, "3daxiom 3 mm");
-    int current = !strcmp(line, header);
+    int v8 = !strcmp(line, header);
+    int tagged = v8 || !strcmp(line, "3daxiom 7 mm");
     int v6 = !strcmp(line, "3daxiom 6 mm");
     int v5 = !strcmp(line, "3daxiom 5 mm");
-    if ((!legacy && !v2 && !v3 && !v5 && !v6 && !current && strcmp(line, "3daxiom 4 mm")) ||
+    if ((!legacy && !v2 && !v3 && !v5 && !v6 && !tagged && strcmp(line, "3daxiom 4 mm")) ||
         !read_number(file, "id ", &span.id) ||
-        !read_number(file, "revision ", &span.revision) ||
-        !read_boundary(file, "a", current, &span.a, &span.forms[0]) ||
-        !read_boundary(file, "b", current, &span.b, &span.forms[1]) ||
-        !read_number(file, "lock_sides ", &lock) || lock > 1 ||
+        !read_number(file, "revision ", &span.revision)) return 0;
+    if (v8) {
+        uint64_t mode;
+        if (!read_number(file, "cylinder ", &mode) || mode > AX_CYLINDER_REQUIRED) return 0;
+        span.cylinder.mode = (uint32_t)mode;
+    }
+    if (!read_boundary(file, "a", tagged, &span.a, &span.forms[0])) return 0;
+    if (span.cylinder.mode) {
+        if (!read_values(file, "height ", &span.cylinder.height, NULL, NULL)) return 0;
+    } else if (!read_boundary(file, "b", tagged, &span.b, &span.forms[1])) return 0;
+    if (!read_number(file, "lock_sides ", &lock) || lock > 1 ||
         !read_mode(file, "mode ", &span.mode) || span.mode > AX_MOVE)
         return 0;
     span.lock_sides = (uint32_t)lock;
@@ -300,14 +311,14 @@ int ax_load(FILE *file, AxSpan *out)
             !read_curve(file, "value", &span.value))
             return 0;
     }
-    if (current && span.mode == AX_MOVE &&
+    if (tagged && span.mode == AX_MOVE &&
         (!read_bend(file, &span.frozen[0]) || !read_bend(file, &span.frozen[1]))) return 0;
     /* A v1 curve cannot tell us whether it was authored through a point. */
     int count = legacy ? 0 : v2 || v3 ? 1 : AX_POINTS;
     for (int i = 0; i < count; ++i)
         if (!read_point(file, span.points+i, v2) ||
-            (!current && !v6 && span.points[i].mode > AX_MOVE)) return 0;
-    if ((current || v6 || v5) && !read_reference(file, &span.reference)) return 0;
+            (!tagged && !v6 && span.points[i].mode > AX_MOVE)) return 0;
+    if ((tagged || v6 || v5) && !read_reference(file, &span.reference)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
         fgetc(file) != EOF || ferror(file) || ax_restore(&span) != AX_OK)
         return 0;

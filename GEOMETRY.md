@@ -2,7 +2,7 @@
 
 [Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
 
-**15 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. One point may carry a [live guide condition](SPEC.md#live-projection-condition). [Exact circular geometry](#exact-circular-geometry-and-control), general coupled solves and reasoning about incomplete geometry are proposals. The identities below assume real arithmetic unless stated otherwise.
+**19 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. One point may carry a [live guide condition](SPEC.md#live-projection-condition). The identities below assume real arithmetic unless stated otherwise.
 
 ## Making and changing unfamiliar form
 
@@ -153,7 +153,7 @@ For exact endpoint locks, share the defining value wherever possible. Distinguis
 
 ## Exact circular geometry and control
 
-**15 December 2026 · M1.5 mathematical decision.** The [first increment](SPEC.md#circular-boundaries) implements independent arc boundaries, analytic profiles and direct radius edits. Shared cylinders, guide-driven dimensions and periodic responses remain proposed. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
+**19 December 2026 · M1.5.** Source covers [independent arcs](SPEC.md#circular-boundaries) and [shared cylindrical bases](SPEC.md#shared-cylindrical-base). Guide-driven dimensions and periodic responses remain proposed. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
 
 An intelligence that recognises a circular edge should be able to change its radius, put one of its points on an image guide or ask for a different local shape. These requests can agree at the selected point and disagree everywhere else. Keep the choice of **what may change** attached to the observation. Offer the radius only where the definition exposes it and the author has granted that freedom.
 

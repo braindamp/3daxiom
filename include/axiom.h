@@ -19,6 +19,10 @@ typedef struct {
     double radius, turns;
     uint32_t kind;
 } AxForm;
+/* With a cylinder, forms[0] is the only defining arc. The opposite
+   rim is translated by height along its normal. Zero mode selects a pair. */
+enum { AX_INDEPENDENT, AX_CYLINDER_BASE, AX_CYLINDER_REQUIRED };
+typedef struct { double height; uint32_t mode; } AxCylinder;
 /* Harmonic minus its endpoint chord. Positive frequency in turns.
    The sine vector includes orientation. Zero frequency means absent. */
 typedef struct { AxPoint cosine, sine; double turns; } AxBend;
@@ -52,7 +56,8 @@ enum {
     AX_OK, AX_INVALID, AX_STALE, AX_PROTECTED, AX_OCCUPIED, AX_NUMERIC,
     AX_EXHAUSTED, AX_NONCUBIC, AX_OVERLAP, AX_AMBIGUOUS,
     AX_REDUNDANT, AX_CONFLICT, AX_NO_CAMERA, AX_BEHIND, AX_NO_GUIDE,
-    AX_PARALLEL, AX_OUTSIDE, AX_BOUND, AX_INCOMPLETE, AX_REPLACE, AX_DEPENDENCY
+    AX_PARALLEL, AX_OUTSIDE, AX_BOUND, AX_INCOMPLETE, AX_REPLACE, AX_DEPENDENCY,
+    AX_CYLINDRICAL
 };
 
 /* Undistorted pinhole projection. Row-major Q maps world mm to image
@@ -82,6 +87,7 @@ typedef struct {
     uint64_t state; /* transient identity, never persisted */
     AxForm forms[2]; /* a, b */
     AxBend frozen[2]; /* add to value for whole-section Move */
+    AxCylinder cylinder;
 } AxSpan;
 
 /* Value-only API. Inputs must be non-null. Keep proposals separate from the
@@ -94,7 +100,13 @@ AxCurve ax_line(AxPoint start, AxPoint end);
    A full turn has an explicit cut at v=0,1. */
 int ax_arc(AxPoint centre, double radius, AxPoint normal, AxPoint hint,
            double turns, AxForm *out);
-int ax_radius(const AxSpan *span, AxSection boundary, double radius, AxProposal *out);
+/* Read either rim of a valid span. Index 0 selects A and 1 selects B. */
+AxForm ax_boundary_form(const AxSpan *span, unsigned index);
+/* Any cylinder observation addresses the shared dimensions. Independent
+   arcs require the matching boundary observation for radius edits. */
+int ax_radius(const AxSpan *span, AxSection observed, double radius, AxProposal *out);
+int ax_height(const AxSpan *span, AxSection observed, double height, AxProposal *out);
+int ax_cylinder_mode(const AxSpan *span, AxSection observed, uint32_t mode, AxProposal *out);
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out);
 int ax_reference(const AxSpan *span, AxReference reference, AxProposal *out);
 /* Restore a validated definition with fresh observation identity. */
@@ -181,6 +193,7 @@ typedef struct {
     uint32_t mode, count;
     AxPointGoal points[AX_POINTS];
     AxForm forms[2]; /* when supplying boundaries */
+    AxCylinder cylinder; /* supply with boundaries=1 and one arc in forms[0] */
 } AxContribution;
 /* Pass NULL for creation. Accept a creation into a zero-initialized span. */
 int ax_contribute(const AxSpan *span, const AxContribution *input, AxProposal *out);
