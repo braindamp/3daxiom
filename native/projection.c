@@ -47,15 +47,22 @@ int ax_project(const AxReference *r, AxPoint p, AxPixel *out) {
     return AX_OK;
 }
 
-int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
-    if (!out || !ax_finite(d)) return AX_INVALID;
+typedef struct {
+    long double dx, dy, length;
+    long double dir[3], scale, step;
+} GuideStep;
+
+/* Preserve the scale of a parameterised direction. A world intersection
+   uses step*dir, while the parameter itself changes by step/scale. */
+static int guide_step(const AxReference *r, AxPoint p, AxPoint d, GuideStep *out) {
+    if (!ax_finite(d)) return AX_INVALID;
     AxPixel start;
     int status = ax_project(r, p, &start);
     if (status != AX_OK) return status;
     if (!r->guide) return AX_NO_GUIDE;
     double m = fmax(fabs(d.x), fmax(fabs(d.y), fabs(d.z)));
-    if (!m) return AX_INVALID;
-    long double dir[3] = {(long double)d.x/m, (long double)d.y/m, (long double)d.z/m};
+    long double scale = m ? m : 1;
+    long double dir[3] = {d.x/scale, d.y/scale, d.z/scale};
 
     /* The image line g passes through both marks. Q^T g is the plane
        through their rays. Scale the line by its length in pixels. */
@@ -72,16 +79,20 @@ int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
     long double speed = plane[0]*dir[0]+plane[1]*dir[1]+plane[2]*dir[2];
     long double gap = plane[0]*p.x+plane[1]*p.y+plane[2]*p.z+plane[3];
     if (!(n > 0) || !isfinite(n) || !isfinite(speed) || !isfinite(gap)) return AX_NUMERIC;
-    if (speed == 0) return gap == 0 ? AX_AMBIGUOUS : AX_PARALLEL;
+    if (speed == 0) {
+        if (gap == 0) return AX_AMBIGUOUS;
+        return m ? AX_PARALLEL : AX_NO_EFFECT;
+    }
     if (fabsl(speed) <= sqrt(DBL_EPSILON)*n*hypotl(dir[0],hypotl(dir[1],dir[2])))
         return AX_NUMERIC;
-    long double step = -gap/speed;
-    long double x = p.x+step*dir[0], y = p.y+step*dir[1], z = p.z+step*dir[2];
-    if (!(fabsl(x) <= DBL_MAX && fabsl(y) <= DBL_MAX && fabsl(z) <= DBL_MAX))
-        return AX_NUMERIC;
-    AxPoint result = {(double)x, (double)y, (double)z};
+    *out = (GuideStep){dx, dy, length, {dir[0],dir[1],dir[2]}, scale, -gap/speed};
+    return AX_OK;
+}
+
+static int check_segment(const AxReference *r, AxPoint result, const GuideStep *g) {
+    long double dx = g->dx, dy = g->dy, length = g->length;
     AxPixel hit;
-    status = ax_project(r, result, &hit);
+    int status = ax_project(r, result, &hit);
     if (status != AX_OK) return status;
     long double u = (long double)hit.x-r->x0, v = (long double)hit.y-r->y0;
     long double along = u*dx + v*dy;
@@ -91,6 +102,48 @@ int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
        not an author-specified image tolerance. */
     if (fabsl(v*dx-u*dy) > 128*DBL_EPSILON*fmax(r->width, r->height))
         return AX_NUMERIC;
-    *out = result;
+    return AX_OK;
+}
+
+int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
+    if (!out || (!d.x && !d.y && !d.z)) return AX_INVALID;
+    GuideStep g;
+    int status = guide_step(r, p, d, &g);
+    if (status != AX_OK) return status;
+    long double x = p.x+g.step*g.dir[0], y = p.y+g.step*g.dir[1], z = p.z+g.step*g.dir[2];
+    if (!(fabsl(x) <= DBL_MAX && fabsl(y) <= DBL_MAX && fabsl(z) <= DBL_MAX))
+        return AX_NUMERIC;
+    AxPoint result = {(double)x, (double)y, (double)z};
+    status = check_segment(r, result, &g);
+    if (status == AX_OK) *out = result;
+    return status;
+}
+
+int ax_fit_radius(const AxSpan *s, AxSection point, double v,
+                  AxSection owner, AxProposal *out) {
+    if (!out) return AX_INVALID;
+    AxRadiusResponse response;
+    int status = ax_radius_response(s, point, v, owner, &response);
+    if (status != AX_OK) return status;
+    if (ax_is_preview(s)) return AX_STALE;
+    AxPoint p;
+    status = ax_point(s, point.u, v, &p);
+    if (status != AX_OK) return status;
+    GuideStep g;
+    status = guide_step(&s->reference, p, response.per_mm, &g);
+    if (status != AX_OK) return status;
+    long double radius = response.radius + g.step/g.scale;
+    if (radius <= 0) return AX_INVALID;
+    if (!(radius <= DBL_MAX) || (double)radius == 0) return AX_NUMERIC;
+
+    /* Re-evaluate the actual proposal with the rounded radius, all retained
+       decisions and the same camera. No extra point correction is installed. */
+    AxProposal candidate;
+    status = ax_radius(s, owner, (double)radius, &candidate);
+    if (status != AX_OK) return status;
+    status = ax_point(&candidate.after, point.u, v, &p);
+    if (status == AX_OK) status = check_segment(&s->reference, p, &g);
+    if (status != AX_OK) return status;
+    *out = candidate;
     return AX_OK;
 }

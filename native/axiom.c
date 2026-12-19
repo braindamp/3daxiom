@@ -32,6 +32,7 @@ int ax_restore(AxSpan *s) {
 const char *ax_error(int status) {
     switch (status) {
     case AX_OK:        return "ok";
+    case AX_NO_EFFECT: return "changing this radius cannot move the selected point";
     case AX_CYLINDRICAL: return "the result must stay cylindrical. Edit the shared dimensions or change cylinder mode";
     case AX_REPLACE:   return "explicit replacement required for a retained decision or wider permission";
     case AX_DEPENDENCY:return "the selected relationship needs its original camera and guide";
@@ -894,15 +895,58 @@ int ax_boundaries(const AxSpan *s, AxCurve a, AxCurve b, AxProposal *out) {
     return ax_contribute(s, &c, out);
 }
 
-int ax_radius(const AxSpan *s, AxSection observed, double radius, AxProposal *out) {
+static int radius_owner(const AxSpan *s, AxSection observed, int *index) {
     int status = resolve(s, observed);
     if (status != AX_OK) return status;
     if (!s->cylinder.mode && observed.u != 0 && observed.u != 1) return AX_INVALID;
     int side = !s->cylinder.mode && observed.u == 1;
     if (s->forms[side].kind != AX_ARC) return AX_INVALID;
+    *index = side;
+    return AX_OK;
+}
+
+int ax_radius(const AxSpan *s, AxSection observed, double radius, AxProposal *out) {
+    int side;
+    int status = radius_owner(s, observed, &side);
+    if (status != AX_OK) return status;
     AxSpan next = *s;
     next.forms[side].radius = radius;
     return propose(s, next, out);
+}
+
+int ax_radius_response(const AxSpan *s, AxSection point, double v,
+                       AxSection owner, AxRadiusResponse *out) {
+    if (!out || !unit(v)) return AX_INVALID;
+    int side;
+    int status = radius_owner(s, owner, &side);
+    if (status == AX_OK) status = resolve(s, point);
+    if (status != AX_OK) return status;
+
+    /* Apply the same linear section evaluator to coefficients of delta r.
+       Only the selected arc has unit radius coefficient. All translations,
+       height, fixed targets and frozen displacements have zero coefficient.
+       This is a vector field, never an editable or persisted span. */
+    AxSpan field = {.region=s->region, .mode=s->mode};
+    field.cylinder.mode = s->cylinder.mode;
+    field.forms[side] = s->forms[side];
+    field.forms[side].centre = (AxPoint){0};
+    field.forms[side].radius = 1;
+    for (int i = 0; i < AX_POINTS && s->points[i].mode; ++i) {
+        const AxPointDecision *p = s->points+i;
+        /* A fixed guide and its fixed world line determine a fixed point.
+           Preserve even a zero Move row because it can stop another basis. */
+        field.points[i] = (AxPointDecision){
+            .u=p->u, .v=p->v, .response=p->response,
+            .mode=p->mode == AX_MOVE ? AX_MOVE : AX_KEEP
+        };
+    }
+    AxProfile profile = profile_at(&field, point.u);
+    AxPoint j;
+    status = ax_evaluate(&profile, v, &j);
+    if (status != AX_OK) return status;
+    if (!ax_finite(j)) return AX_NUMERIC;
+    *out = (AxRadiusResponse){j, s->forms[side].radius};
+    return AX_OK;
 }
 
 int ax_height(const AxSpan *s, AxSection observed, double height, AxProposal *out) {

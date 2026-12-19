@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**19 December 2026 · M1.5 shared cylindrical bases implemented in source**
+**19 December 2026 · M1.5 guide-driven radius fitting implemented**
 
 ## Resume here
 
@@ -22,13 +22,15 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. The last native compilation covered independent arcs at `0b7b265`. The cylinder increment has had static review only. Rust remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through shared cylinders and one-time radius fitting. Rust remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
 
 **M1.5 first increment.** [Circular boundaries](SPEC.md#circular-boundaries) retain a frame and signed sweep in turns. Observe either rim and use `radius HANDLE R` to propose a change. Interior profiles use chords plus analytic remainders that vanish at the endpoints. Whole-section Move freezes its original remainders. V7 stores boundary definitions and frozen terms and reads V1–V6. Full turns have a cut. Whole-section targets remain cubic-compatible. Rebuild native consumers. Rust now returns typed boundaries.
 
 **M1.5 second increment.** A [shared cylindrical base](SPEC.md#shared-cylindrical-base) owns one arc and a signed height. The angular term contributes once at every station. Any handle on the accepted cylinder can propose radius, height or mode changes. The default allows local responses. Required mode checks retained decisions against the cylinder. V8 stores one arc for a cylinder and reads V1–V7 as independent pairs.
 
-**Next** — batch native compilation with warnings as errors on Medium. Keep tests suspended. On High carry the [radius coefficient](GEOMETRY.md#from-an-image-mark-to-a-shared-radius) through the retained responses for a one-time guide proposal. Periodic editing remains separate.
+**M1.5 third increment.** [One-time radius fitting](SPEC.md#one-time-radius-fit) works through the existing section evaluator. `radius-response POINT [RIM]` exposes the coefficient. `fit-radius POINT [RIM]` proposes an independent or shared radius against the calibrated guide. The candidate must satisfy the retained decisions and the finite segment. No new point binding or format change.
+
+**Next on High** — address [periodic editing](GEOMETRY.md#closure-and-the-first-implementation-boundary). Separate the whole-section selector from v = 0 and make knot presence explicit before enabling wrapped responses. Preserve cut spans and their existing side references.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

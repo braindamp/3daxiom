@@ -408,6 +408,14 @@ impl Profile {
     }
 }
 
+/// World displacement per millimetre of change in the selected radius.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RadiusResponse {
+    pub per_mm: Point,
+    pub radius: f64,
+}
+
 /// Fixed undistorted source image. A zero guide ID means no segment.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -956,6 +964,22 @@ impl Session {
         unsafe { output(|out| ffi::ax_radius(&self.current, observed, radius, out)) }
     }
 
+    /// Select any cylinder observation or one independent arc as owner.
+    pub fn radius_response(&self, point: Section, v: f64, owner: Section)
+        -> Result<RadiusResponse, Error>
+    {
+        // SAFETY: Both handles are checked against the live span.
+        unsafe { output(|out| ffi::ax_radius_response(&self.current, point, v, owner, out)) }
+    }
+
+    /// Fit one radius to the current guide once, without installing a point goal.
+    pub fn fit_radius(&self, point: Section, v: f64, owner: Section)
+        -> Result<Proposal, Error>
+    {
+        // SAFETY: Success writes one independent proposal.
+        unsafe { output(|out| ffi::ax_fit_radius(&self.current, point, v, owner, out)) }
+    }
+
     /// Keep the first rim fixed and change the signed axial separation.
     pub fn height(&self, observed: Section, height: f64) -> Result<Proposal, Error> {
         // SAFETY: The native call validates the observation and writes one proposal.
@@ -1044,6 +1068,7 @@ pub enum Error {
     Replace,
     Dependency,
     Cylindrical,
+    NoEffect,
     Unknown(c_int),
 }
 
@@ -1071,6 +1096,7 @@ impl fmt::Display for Error {
             Self::Replace => "explicit replacement required",
             Self::Dependency => "the selected relationship needs its original camera and guide",
             Self::Cylindrical => "the result must stay cylindrical. Edit the dimensions or cylinder mode",
+            Self::NoEffect => "changing this radius cannot move the selected point",
             Self::Unknown(code) => return write!(f, "unknown native status {code}"),
         })
     }
@@ -1102,6 +1128,7 @@ fn check(status: c_int) -> Result<(), Error> {
         19 => Error::Replace,
         20 => Error::Dependency,
         21 => Error::Cylindrical,
+        22 => Error::NoEffect,
         code => Error::Unknown(code),
     })
 }
@@ -1121,7 +1148,7 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 mod ffi {
     use super::{
         c_int, CircularArc, Curve, Pixel, Point, Profile, Proposal, RawContribution, RawOrigin, RawPlacement, Reference,
-        Response, Section, Span,
+        RadiusResponse, Response, Section, Span,
     };
 
     extern "C" {
@@ -1135,6 +1162,10 @@ mod ffi {
         pub fn ax_boundary_form(span: *const Span, index: std::os::raw::c_uint) -> CircularArc;
         pub fn ax_radius(span: *const Span, observed: Section, radius: f64,
                          out: *mut Proposal) -> c_int;
+        pub fn ax_radius_response(span: *const Span, point: Section, v: f64,
+                                  owner: Section, out: *mut RadiusResponse) -> c_int;
+        pub fn ax_fit_radius(span: *const Span, point: Section, v: f64,
+                             owner: Section, out: *mut Proposal) -> c_int;
         pub fn ax_height(span: *const Span, observed: Section, height: f64,
                          out: *mut Proposal) -> c_int;
         pub fn ax_cylinder_mode(span: *const Span, observed: Section, mode: u32,

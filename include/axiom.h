@@ -57,7 +57,7 @@ enum {
     AX_EXHAUSTED, AX_NONCUBIC, AX_OVERLAP, AX_AMBIGUOUS,
     AX_REDUNDANT, AX_CONFLICT, AX_NO_CAMERA, AX_BEHIND, AX_NO_GUIDE,
     AX_PARALLEL, AX_OUTSIDE, AX_BOUND, AX_INCOMPLETE, AX_REPLACE, AX_DEPENDENCY,
-    AX_CYLINDRICAL
+    AX_CYLINDRICAL, AX_NO_EFFECT
 };
 
 /* Undistorted pinhole projection. Row-major Q maps world mm to image
@@ -105,6 +105,14 @@ AxForm ax_boundary_form(const AxSpan *span, unsigned index);
 /* Any cylinder observation addresses the shared dimensions. Independent
    arcs require the matching boundary observation for radius edits. */
 int ax_radius(const AxSpan *span, AxSection observed, double radius, AxProposal *out);
+/* Position change per mm of one radius, including all retained responses.
+   The owner is any cylinder observation or an independent arc boundary. */
+typedef struct { AxPoint per_mm; double radius; } AxRadiusResponse;
+int ax_radius_response(const AxSpan *span, AxSection point, double v,
+                       AxSection owner, AxRadiusResponse *out);
+/* One-time fit to the calibrated segment. Only the radius is proposed. */
+int ax_fit_radius(const AxSpan *span, AxSection point, double v,
+                  AxSection owner, AxProposal *out);
 int ax_height(const AxSpan *span, AxSection observed, double height, AxProposal *out);
 int ax_cylinder_mode(const AxSpan *span, AxSection observed, uint32_t mode, AxProposal *out);
 int ax_create(uint64_t id, AxCurve a, AxCurve b, int lock_sides, AxSpan *out);

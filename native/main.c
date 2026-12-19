@@ -53,6 +53,7 @@ static const char help[] =
     " | boundaries A B | release [HANDLE] | preview FILE.png [SIZE AZ EL] | info"
     " | view FILE.png [SIZE AZ EL] | obj FILE [STEPS]"
     " | camera IMAGE W H Qx12 | guide ID X0 Y0 X1 Y1 | project HANDLE"
+    " | radius-response POINT [RIM] | fit-radius POINT [RIM]"
     " | align HANDLE DX DY DZ [LEFT RIGHT] [local V0 V1] [holding HANDLE]"
     " | rebind HANDLE [DX DY DZ] [LEFT RIGHT] [local V0 V1]"
     " | compare FILE.svg [SOURCE.png]"
@@ -75,10 +76,11 @@ static const char *core_error(int status)
         [AX_NO_CAMERA] = "no_camera", [AX_BEHIND] = "behind", [AX_NO_GUIDE] = "no_guide",
         [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound",
         [AX_INCOMPLETE] = "incomplete", [AX_REPLACE] = "replace",
-        [AX_DEPENDENCY] = "dependency", [AX_CYLINDRICAL] = "cylindrical"
+        [AX_DEPENDENCY] = "dependency", [AX_CYLINDRICAL] = "cylindrical",
+        [AX_NO_EFFECT] = "no_effect"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_CYLINDRICAL) return "geometry_error";
+    if (status <= AX_OK || status > AX_NO_EFFECT) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -669,7 +671,7 @@ static const char *project(const Session *s, int n, char **a)
     return NULL;
 }
 
-static const char *publish(Session *s, const char *action)
+static const char *publish_with_owner(Session *s, const char *action, const AxSection *owner)
 {
     if (s->proposals == UINT64_MAX) return "proposal_limit";
     Choice *c = malloc(sizeof *c);
@@ -684,7 +686,45 @@ static const char *publish(Session *s, const char *action)
         printf(" affected %.17g %.17g affected_v %.17g %.17g",
                box.left, box.right, box.low, box.high);
     else printf(" affected none");
+    if (owner) {
+        unsigned side = !next->cylinder.mode && owner->u == 1;
+        printf(" scope %s radius_mm %.17g one_time visibility unknown",
+               next->cylinder.mode ? "both_rims" : side ? "b" : "a",
+               next->forms[side].radius);
+    }
     describe(next);
+    putchar('\n');
+    return NULL;
+}
+
+static const char *publish(Session *s, const char *action)
+{
+    return publish_with_owner(s, action, NULL);
+}
+
+static const char *radius_control(Session *s, int n, char **a)
+{
+    if (n != 2 && n != 3) return "syntax";
+    const Observation *p = lookup(s, a[1]);
+    const Observation *owner = n == 3 ? lookup(s, a[2]) : p;
+    if (!p || !owner) return "unknown_handle";
+    if (!p->has_v) return "point_handle_required";
+    if (p->section.state != s->span.state || owner->section.state != s->span.state)
+        return core_error(AX_STALE);
+    if (!s->span.cylinder.mode && owner->section.u != 0 && owner->section.u != 1)
+        return "arc_boundary_handle_required";
+    if (!strcmp(a[0], "fit-radius")) {
+        int rc = ax_fit_radius(&s->span, p->section, p->v, owner->section, &s->proposal);
+        if (rc != AX_OK) return core_error(rc);
+        return publish_with_owner(s, a[0], &owner->section);
+    }
+    AxRadiusResponse response;
+    int rc = ax_radius_response(&s->span, p->section, p->v, owner->section, &response);
+    if (rc != AX_OK) return core_error(rc);
+    printf("ok radius-response %s scope %s radius_mm %.17g xyz_per_mm", a[1],
+           s->span.cylinder.mode ? "both_rims" : owner->section.u == 1 ? "b" : "a",
+           response.radius);
+    print_point(response.per_mm);
     putchar('\n');
     return NULL;
 }
@@ -1028,6 +1068,8 @@ static const char *command(Session *s, int n, char **a)
     if (inspection(cmd)) return observe(s, NULL, n, a);
     if (!strcmp(cmd, "adopt")) return adopt(s, n, a);
     if (!strcmp(cmd, "project")) return project(s, n, a);
+    if (!strcmp(cmd, "radius-response") || !strcmp(cmd, "fit-radius"))
+        return radius_control(s, n, a);
     if (!strcmp(cmd, "camera") && n == 1) {
         const AxReference *r = &s->span.reference;
         if (!r->image) return core_error(AX_NO_CAMERA);

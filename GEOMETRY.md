@@ -153,7 +153,7 @@ For exact endpoint locks, share the defining value wherever possible. Distinguis
 
 ## Exact circular geometry and control
 
-**19 December 2026 · M1.5.** Source covers [independent arcs](SPEC.md#circular-boundaries) and [shared cylindrical bases](SPEC.md#shared-cylindrical-base). Guide-driven dimensions and periodic responses remain proposed. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
+**19 December 2026 · M1.5.** Source covers [independent arcs](SPEC.md#circular-boundaries) and [shared cylindrical bases](SPEC.md#shared-cylindrical-base). The [one-time radius fit](SPEC.md#one-time-radius-fit) is implemented. Periodic responses remain proposed. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
 
 An intelligence that recognises a circular edge should be able to change its radius, put one of its points on an image guide or ask for a different local shape. These requests can agree at the selected point and disagree everywhere else. Keep the choice of **what may change** attached to the observation. Offer the radius only where the definition exposes it and the author has granted that freedom.
 
@@ -209,7 +209,7 @@ At the selected location let P = X(ρ₀) and j = J_X. For the [back-projected g
 
 The denominator measures change per unit radius. Normalising j would lose that scale. The author supplies the correspondence and the permitted dimension. The engine supplies the direction, amount and effects on every dependent property.
 
-Use this first as a one-time proposal for the radius. The mark supplies the equation once. Adding a second point correction would change the meaning. If m·j vanishes, the plane condition is either already met or unreachable through this freedom. Check finite segment membership separately. Decline ill-conditioned results, nonpositive radii, invalid depths and failed protections. Re-evaluate the actual candidate, including side locks, projected discrepancy and any other dependencies. Visibility remains a separate question. A changing silhouette, frame or response basis falls outside this derivation.
+The implementation applies the section evaluator to the coefficients of Δρ. Only the chosen radius has unit input coefficient. Translations, fixed positions and frozen displacements have zero input coefficient. Keep every support and station, including zero Move rows that restrict another response. The mark supplies the equation once. Adding a second point correction would change the meaning. If m·j vanishes, the plane condition is either already met or unreachable through this freedom. Check finite segment membership separately. Decline ill-conditioned results, nonpositive radii, invalid depths and failed protections. Re-evaluate the actual candidate, including side locks, projected discrepancy and any other dependencies. Visibility remains a separate question. A changing silhouette, frame or response basis falls outside this derivation.
 
 ### Closure and the first implementation boundary
 

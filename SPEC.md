@@ -86,6 +86,14 @@ The first simultaneous evaluator retains up to two interior material points and 
 
 `guide ID X0 Y0 X1 Y1` identifies a finite segment on this image. Both IDs are nonzero. The camera and guide use proposals and explicit acceptance. `project HANDLE` returns the point in source pixels and the distance to the finite segment when present. `compare FILE.svg [SOURCE.png]` draws the accepted wireframe in blue, the proposal in orange and the guide in pink. Both use the same proposed camera, or the accepted camera when there is no proposal. The PNG is optional and its header dimensions must agree. The caller resolves the image ID and supplies the original file. A missing image gives a transparent overlay. The comparison declines nonpositive sampled depths. It does not resolve occlusion.
 
+### One-time radius fit
+
+`radius-response POINT [RIM]` reports the current radius, its scope and the selected point’s world displacement per millimetre of radius change. It needs no camera. On a cylinder any accepted point identifies the shared radius. For an independent arc, select a point on it or pass its boundary handle as RIM to control the radius from an interior point. Both handles must belong to the same accepted revision.
+
+`fit-radius POINT [RIM]` uses the same selection and the accepted camera and guide. It proposes one positive radius that places the selected material point on the finite segment. The [response calculation](GEOMETRY.md#from-an-image-mark-to-a-shared-radius) includes the retained point and section decisions. A zero response cannot determine a unique radius. The engine checks protections and projects the actual candidate before offering it. Inspect the pixel gap with `project POINT`. Visibility remains unknown.
+
+Acceptance changes only the radius. The fit consumes no point slot and creates no continuing dependence on the guide. Existing guide bindings remain live. Use `ax_radius_response` and `ax_fit_radius` in C or `Session::radius_response` and `Session::fit_radius` in Rust. Supply the selected section and v plus the section that identifies the radius owner.
+
 ### Live projection condition
 
 `align HANDLE DX DY DZ` binds a point to the current guide along the world line through its observed position in the supplied nonzero direction. Either sign of travel is allowed. The command accepts optional u bounds, `local V0 V1` or `cubic` and a final `holding HANDLE` for a new independent protection in the same revision. The C and Rust entry points are `ax_align` and `ax_align_holding`, and `Session::align` and `Session::align_holding`.
