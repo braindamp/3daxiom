@@ -55,6 +55,8 @@ const char *ax_error(int status) {
     case AX_AMBIGUOUS: return "no unique selection or movement";
     case AX_NONCUBIC:  return "this section requires a continuous profile";
     case AX_EXHAUSTED: return "revision counter exhausted";
+    case AX_ATTACHED:  return "attachment owns translation. Orient the part or detach it first";
+    case AX_CYCLE:     return "a one-way attachment cannot depend on itself";
     case AX_MEMORY:    return "unable to allocate design storage";
     default:           return "unknown geometry error";
     }

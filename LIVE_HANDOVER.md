@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**20 December 2026 · Shared inspection and direct editing compiled**
+**20 December 2026 · One-way attachments and radius propagation compiled**
 
 ## Resume here
 
@@ -22,7 +22,7 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [shared inspection and editing](SPEC.md#select-in-context). The Rust wrapper still addresses individual spans and remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [one-way attachments](SPEC.md#one-way-attachments). The Rust wrapper still addresses individual spans and remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
 
 **M1.5 first increment.** [Circular boundaries](SPEC.md#circular-boundaries) retain a frame and signed sweep in turns. Observe either rim and use `radius HANDLE R` to propose a change. Interior profiles use chords plus analytic remainders that vanish at the endpoints. Whole-section Move freezes its original remainders. V7 stores boundary definitions and frozen terms and reads V1–V6. Full turns have a cut. Whole-section targets remain cubic-compatible. Rebuild native consumers. Rust now returns typed boundaries.
 
@@ -38,7 +38,11 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 **Step 7 · Select in context.** The [viewer](native/view.c) samples each distinct effective shape once per view, projects all placements into one frame and retains the winning occurrence and triangle at the pixel centre. `ax_pick_scene` refines against the effective local span using the inverse placement of the camera. It returns an `AxLocation`, world position and both gaps. Visibility remains sampled. `ax_occurrence_at` reads the placement and exceptions directly. The CLI now accepts `design` commands alongside the standalone span workflow. One pending design edit at a time. Accepted picks support move, pose, shared dimensions and local radius control. Preview picks support inspection only. The static library includes the viewer. Link viewer clients with zlib and libm.
 
-**Next on High** — [attach and propagate](GEOMETRY.md#native-implementation-sequence). Use two selected material locations to retain a one-way attachment. Derive translation from the current effective shapes while keeping orientation free. Carry shared dimension effects through the join.
+**Step 7 · Attach and propagate.** `design attach CHILD PARENT` takes two accepted point handles. The [design core](native/design.c) keeps the material addresses, evaluates parents first and shares the world point at the join. A child retains its orientation. `design orient HANDLE (AXIS_XYZ)x3` changes the axes while attached. `design detach HANDLE` keeps the current placement. Previews distinguish a change of attachment, a change of shape and a consequential change of placement. Both the viewer and world queries use the same point-relative frame. `design radius-response POINT OWNER` gives the world motion per millimetre of shared cylinder radius along the attachment chain, including through local exceptions. This implements the [join coefficient](GEOMETRY.md#carry-a-dimension-through-a-join). Design V2 writes the parent ID and both material addresses in place of a derived translation. V1 designs load with free placements. Standalone span formats are unchanged.
+
+Rebuild C clients for the added attachment count in `AxDesignInfo`. Runtime behaviour remains unverified.
+
+**Proposed next on High** — use the world radius response to fit a selected point on a connected part to a calibrated image guide by changing one shared dimension. Keep the image evidence in the design frame and re-evaluate the chain in the preview.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

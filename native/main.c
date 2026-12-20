@@ -71,6 +71,8 @@ static const char help[] =
     " | design add OCC [X Y Z] | design import OCC FILE [X Y Z] | design reuse OCC DEF [X Y Z]"
     " | design view|preview FILE.png [SIZE AZ EL] | design [inspect] pick X Y [VIEW]"
     " | design [inspect] point OCC U V | design [inspect] info | design normal HANDLE"
+    " | design attach CHILD PARENT | design detach CHILD | design orient HANDLE (AXIS_XYZ)x3"
+    " | design radius-response POINT OWNER"
     " | design move HANDLE X Y Z | design pose HANDLE X Y Z (AXIS_XYZ)x3"
     " | design shared-radius|shared-height HANDLE VALUE | design local-radius HANDLE R [from KIND ID]"
     " | design inherit-radius HANDLE | design accept|discard";
@@ -87,10 +89,11 @@ static const char *core_error(int status)
         [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound",
         [AX_INCOMPLETE] = "incomplete", [AX_REPLACE] = "replace",
         [AX_DEPENDENCY] = "dependency", [AX_CYLINDRICAL] = "cylindrical",
-        [AX_NO_EFFECT] = "no_effect", [AX_MEMORY] = "allocation_failed"
+        [AX_NO_EFFECT] = "no_effect", [AX_MEMORY] = "allocation_failed",
+        [AX_ATTACHED] = "attached", [AX_CYCLE] = "cycle"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_MEMORY) return "geometry_error";
+    if (status <= AX_OK || status > AX_CYCLE) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -1108,20 +1111,32 @@ static void print_dimensions(const AxSpan *def, const AxOccurrence *o)
     else printf(" inherited");
 }
 
+static void print_attachment(const AxAttachment *link)
+{
+    if (!link->parent) return;
+    printf(" attached %.17g %.17g to %" PRIu64 " %.17g %.17g at",
+           link->u,link->v,link->parent,link->parent_u,link->parent_v);
+    print_point(link->world);
+}
+
 static const char *design_info(AxScene scene, const char *action)
 {
     AxDesignInfo info;
     int rc = ax_design_info(scene,&info);
     if (rc != AX_OK) return core_error(rc);
-    printf("ok design %s id %" PRIu64 " revision %" PRIu64 " definitions %zu occurrences %zu",
-           action,info.id,info.revision,info.definitions,info.occurrences);
+    printf("ok design %s id %" PRIu64 " revision %" PRIu64 " definitions %zu occurrences %zu attachments %zu",
+           action,info.id,info.revision,info.definitions,info.occurrences,info.attachments);
     for (size_t i = 0; i < info.occurrences; ++i) {
         AxOccurrence o;
         uint32_t effects;
         if (ax_design_occurrence(scene,i,&o,&effects) != AX_OK) break;
         if (!effects && !strcmp(action,"proposal")) continue;
         printf(" occurrence %" PRIu64 " definition %" PRIu64, o.id,o.definition);
+        AxAttachment link;
+        if (ax_design_attachment(scene,o.id,&link) != AX_OK) break;
         if (effects & AX_ADDED) printf(" added");
+        if (effects & AX_ATTACHMENT_CHANGED) printf(" %s",link.parent ? "joined" : "detached");
+        print_attachment(&link);
         if (effects & AX_PLACEMENT_CHANGED) printf(" placement");
         if (effects & AX_SHAPE_CHANGED) printf(" shape");
         if (effects & AX_OWNER_CHANGED) printf(" owner");
@@ -1172,7 +1187,9 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
     AxLocation at = hit.location;
     AxOccurrence owner;
     AxSpan def;
+    AxAttachment link;
     int rc = ax_occurrence_at(scene,at,&owner);
+    if (rc == AX_OK) rc = ax_design_attachment(scene,owner.id,&link);
     if (rc == AX_OK) rc = ax_design_definition(scene,at.definition,&def);
     if (rc != AX_OK) return core_error(rc);
     s->observations[s->serial % HANDLES] = (Observation){.location=at,.view=shot ? shot->id : 0};
@@ -1183,10 +1200,11 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
     if (shot) printf(" view %" PRIu64 " %s gap_px %.12g seed_uv %.17g %.17g seed_gap_px %.12g visibility sampled",
                      shot->id,hit.refined ? "refined" : "approximate",hit.gap_px,
                      hit.seed_u,hit.seed_v,hit.seed_gap_px);
+    print_attachment(&link);
     print_dimensions(&def,&owner);
     if (scene.edit) printf(" preview read_only");
     else {
-        printf(" control move pose");
+        printf(" control orient %s",link.parent ? "detach" : "move pose attach");
         if (def.cylinder.mode) {
             printf(" shared-radius shared-height local-radius");
             if (owner.has_radius) printf(" inherit-radius");
@@ -1228,21 +1246,44 @@ static const char *design_control(Session *s, int n, char **a)
     AxLocation at = h->location;
     const char *cmd = a[0];
     int rc;
-    if (!strcmp(cmd,"normal") && n == 2) {
-        AxPoint normal;
+    if ((!strcmp(cmd,"normal") && n == 2) || (!strcmp(cmd,"radius-response") && n == 3)) {
         AxScene scene = {s->design,NULL};
-        rc = ax_world_normal(scene,at,&normal);
-        if (rc == AX_STALE && s->edit)
-            rc = ax_world_normal((AxScene){s->design,s->edit},at,&normal);
+        AxDesignInfo info;
+        rc = ax_design_info(scene,&info);
         if (rc != AX_OK) return core_error(rc);
-        printf("ok design normal %s xyz",a[1]);
-        print_point(normal);
+        if (info.state != at.state) scene.edit = s->edit;
+        if (n == 2) {
+            AxPoint normal;
+            rc = ax_world_normal(scene,at,&normal);
+            if (rc != AX_OK) return core_error(rc);
+            printf("ok design normal %s xyz",a[1]);
+            print_point(normal);
+        } else {
+            const Observation *owner = handle(s,a[2]);
+            if (!owner || !owner->location.state) return "unknown_handle";
+            AxRadiusResponse response;
+            rc = ax_world_radius_response(scene,at,owner->location,&response);
+            if (rc != AX_OK) return core_error(rc);
+            printf("ok design radius-response %s definition %" PRIu64 " shared-radius %.17g per_mm",
+                   a[1],owner->location.definition,response.radius);
+            print_point(response.per_mm);
+        }
         putchar('\n');
         return NULL;
     }
     if (s->edit) return "proposal_pending";
     double value;
-    if (!strcmp(cmd,"move") && n == 5) {
+    if (!strcmp(cmd,"attach") && n == 3) {
+        const Observation *parent = handle(s,a[2]);
+        if (!parent || !parent->location.state) return "unknown_handle";
+        rc = ax_design_attach(s->design,at,parent->location,&s->edit);
+    } else if (!strcmp(cmd,"detach") && n == 2) {
+        rc = ax_design_detach(s->design,at,&s->edit);
+    } else if (!strcmp(cmd,"orient") && n == 11) {
+        AxPoint x,y,z;
+        if (!xyz(a+2,&x) || !xyz(a+5,&y) || !xyz(a+8,&z)) return "invalid_pose";
+        rc = ax_design_orient(s->design,at,x,y,z,&s->edit);
+    } else if (!strcmp(cmd,"move") && n == 5) {
         AxPoint target;
         if (!xyz(a+2,&target)) return "invalid_position";
         rc = ax_design_move(s->design,at,target,&s->edit);

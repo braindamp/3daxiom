@@ -202,9 +202,19 @@ The CLI keeps a design alongside the standalone span. Each addition or edit prop
 
 Accepting expires both sets of views and handles. Discarding leaves the accepted ones usable.
 
+## One-way attachments
+
+`design attach CHILD PARENT` takes two accepted point handles. The child keeps its orientation and follows the selected parent point as either shape changes. Each child has one parent at most. Chains resolve from the root outward. A preview reports attachment, shape and placement changes separately.
+
+Use `design orient HANDLE (AXIS_XYZ)x3` to change the three world axes while preserving the join. Use `design detach HANDLE` to keep the current placement and free the translation for move or pose edits. These operations follow the usual proposal and acceptance rules.
+
+`design radius-response POINT OWNER` reports the world displacement vector per millimetre of the owner’s shared cylinder radius. Both handles must belong to the same scene state. A local exception masks the direct radius change while allowing movement through a parent. See [the derivation](GEOMETRY.md#carry-a-dimension-through-a-join).
+
+The C equivalents are `ax_design_attach`, `ax_design_orient`, `ax_design_detach` and `ax_world_radius_response`. Read the endpoints and current join position with `ax_design_attachment`. Rebuild clients for the attachment count added to `AxDesignInfo`.
+
 ## What crosses a session boundary
 
-[Design persistence](native/document.h) uses a separate `3daxiom design 1 mm` envelope. `ax_design_save` writes each accepted definition once as a V9 span, followed by occurrences with stable IDs, definition references, poses and any explicit radius and origin. `ax_design_load` restores fresh observation states. Standalone span files continue to use `ax_save` and `ax_load`.
+[Design persistence](native/document.h) uses a separate `3daxiom design 2 mm` envelope. `ax_design_save` writes each accepted definition once as a V9 span, followed by occurrences with stable IDs, definition references, poses and any explicit radius and origin. `ax_design_load` restores fresh observation states. Free placements store translation. Attached placements store the parent ID and both material addresses. Reload derives the translation and accepts V1 designs as free placements. Standalone span files continue to use `ax_save` and `ax_load`.
 
 Version 9 records periodicity explicitly for cylinders. Versions 1–8 retain their cuts. Rebuild consumers of AxCylinder, AxTerm and AxProfile. Profile terms now expose knot and local response presence independently of their coordinates.
 

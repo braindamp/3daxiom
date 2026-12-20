@@ -347,16 +347,20 @@ int ax_load(FILE *file, AxSpan *out)
     return 1;
 }
 
-static const char design_header[] = "3daxiom design 1 mm";
+static const char design_header[] = "3daxiom design 2 mm";
 
-static int write_occurrence(FILE *file, const AxOccurrence *o)
+static int write_occurrence(FILE *file, const AxOccurrence *o, const AxAttachment *link)
 {
     if (fprintf(file, "occurrence %" PRIu64 "\ndefinition %" PRIu64 "\n",
                 o->id, o->definition) < 0 ||
         !write_vector(file, "x", o->pose.x) || !write_vector(file, "y", o->pose.y) ||
         !write_vector(file, "z", o->pose.z) ||
-        !write_vector(file, "translation", o->pose.translation) ||
-        fprintf(file, "local_radius %" PRIu32 "\n", o->has_radius) < 0) return 0;
+        fprintf(file, "parent %" PRIu64 "\n", link->parent) < 0) return 0;
+    if (link->parent) {
+        if (fprintf(file, "u %.17g\nv %.17g\nparent_u %.17g\nparent_v %.17g\n",
+                    link->u,link->v,link->parent_u,link->parent_v) < 0) return 0;
+    } else if (!write_vector(file, "translation", o->pose.translation)) return 0;
+    if (fprintf(file, "local_radius %" PRIu32 "\n", o->has_radius) < 0) return 0;
     return !o->has_radius ||
         fprintf(file, "radius %.17g\norigin %" PRIu32 "\nsource %" PRIu64 "\n",
                 o->radius, o->origin.kind, o->origin.source) >= 0;
@@ -371,20 +375,32 @@ int ax_design_save(FILE *file, const AxDesign *d)
     for (size_t i = 0; i < d->info.definitions; ++i)
         if (!write_span(file, &d->definitions[i])) return 0;
     if (fprintf(file, "occurrences %zu\n", d->info.occurrences) < 0) return 0;
-    for (size_t i = 0; i < d->info.occurrences; ++i)
-        if (!write_occurrence(file, &d->occurrences[i])) return 0;
+    if (fprintf(file, "attachments %zu\n", d->info.attachments) < 0) return 0;
+    for (size_t i = 0; i < d->info.occurrences; ++i) {
+        AxAttachment link;
+        const AxOccurrence *o = &d->occurrences[i];
+        if (ax_design_attachment((AxScene){d,NULL},o->id,&link) != AX_OK ||
+            !write_occurrence(file,o,&link)) return 0;
+    }
     return fputs("end design\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
 }
 
-static int read_occurrence(FILE *file, AxOccurrence *o)
+static int read_occurrence(FILE *file, AxOccurrence *o, AxAttachment *link, int v2)
 {
     uint64_t present, kind;
     if (!read_number(file, "occurrence ", &o->id) ||
         !read_number(file, "definition ", &o->definition) ||
         !read_vector(file, "x ", &o->pose.x) || !read_vector(file, "y ", &o->pose.y) ||
         !read_vector(file, "z ", &o->pose.z) ||
-        !read_vector(file, "translation ", &o->pose.translation) ||
-        !read_number(file, "local_radius ", &present) || present > 1) return 0;
+        (v2 && !read_number(file, "parent ", &link->parent))) return 0;
+    if (link->parent) {
+        link->child = o->id;
+        if (!read_values(file,"u ",&link->u,NULL,NULL) ||
+            !read_values(file,"v ",&link->v,NULL,NULL) ||
+            !read_values(file,"parent_u ",&link->parent_u,NULL,NULL) ||
+            !read_values(file,"parent_v ",&link->parent_v,NULL,NULL)) return 0;
+    } else if (!read_vector(file, "translation ", &o->pose.translation)) return 0;
+    if (!read_number(file, "local_radius ", &present) || present > 1) return 0;
     if (!present) return 1;
     if (!read_values(file, "radius ", &o->radius, NULL, NULL) ||
         !read_number(file, "origin ", &kind) || kind > AX_ASSUMPTION ||
@@ -398,7 +414,9 @@ int ax_design_load(FILE *file, AxDesign **out)
 {
     Line line;
     uint64_t count;
-    if (!file || !out || !read_line(file, line) || strcmp(line, design_header)) return 0;
+    if (!file || !out || !read_line(file, line)) return 0;
+    int v2 = !strcmp(line,design_header);
+    if (!v2 && strcmp(line,"3daxiom design 1 mm")) return 0;
     AxDesign *d = calloc(1, sizeof *d);
     if (!d) return 0;
     if (!read_number(file, "id ", &d->info.id) ||
@@ -413,8 +431,21 @@ int ax_design_load(FILE *file, AxDesign **out)
         goto fail;
     d->info.occurrences = (size_t)count;
     if (count && !(d->occurrences = calloc((size_t)count, sizeof(AxOccurrence)))) goto fail;
-    for (size_t i = 0; i < d->info.occurrences; ++i)
-        if (!read_occurrence(file, &d->occurrences[i])) goto fail;
+    if (v2) {
+        if (!read_number(file,"attachments ",&count) || count > d->info.occurrences) goto fail;
+        d->info.attachments = (size_t)count;
+        if (count && !(d->joins = calloc((size_t)count,sizeof *d->joins))) goto fail;
+    }
+    size_t used = 0;
+    for (size_t i = 0; i < d->info.occurrences; ++i) {
+        AxAttachment link = {0};
+        if (!read_occurrence(file,&d->occurrences[i],&link,v2)) goto fail;
+        if (link.parent) {
+            if (used == d->info.attachments) goto fail;
+            d->joins[used++] = link;
+        }
+    }
+    if (used != d->info.attachments) goto fail;
     if (!read_line(file, line) || strcmp(line, "end design") ||
         fgetc(file) != EOF || ferror(file) || ax_design_restore(d) != AX_OK) goto fail;
     *out = d;

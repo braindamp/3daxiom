@@ -6,6 +6,7 @@ struct AxDesign {
     AxDesignInfo info;
     AxSpan *definitions;
     AxOccurrence *occurrences;
+    AxAttachment *joins; /* parents before children */
 };
 
 /* Transient input for local inspection only. Never publish this span

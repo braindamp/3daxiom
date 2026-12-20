@@ -110,7 +110,7 @@ int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
 }
 
 typedef struct {
-    AxPoint origin, right, up, eye;
+    AxPoint anchor, origin, right, up, eye;
     double unit, cx, cy, scale;
 } Camera;
 
@@ -260,7 +260,7 @@ static int project(AxView *view, double az, double el) {
     AxPoint eye = {cos(el)*cos(az), cos(el)*sin(az), sin(el)};
     AxPoint up = cross(eye,right);
     const Part *first = view->parts;
-    AxPoint anchor = first->grid[0].p;
+    AxPoint anchor = ax_sub(first->grid[0].p,first->camera.anchor);
     AxPose base = first->pose;
     base.translation = (AxPoint){0};
     AxPoint offset = ax_pose_point(base,anchor);
@@ -278,7 +278,7 @@ static int project(AxView *view, double az, double el) {
         cam->up = inverse_rotate(pose,up);
         for (unsigned k = 0; k < part->rows*part->cols; ++k) {
             AxPoint *p = &part->grid[k].p;
-            *p = ax_sub(*p,cam->origin);
+            *p = ax_sub(ax_sub(*p,cam->anchor),cam->origin);
             if (!ax_finite(*p)) return 0;
             unit = fmax(unit,max_abs(*p));
         }
@@ -365,7 +365,8 @@ int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v) {
 
 static AxPoint screen_error(const AxView *view, const Camera *cam, AxPoint position,
                             unsigned x, unsigned y) {
-    AxPoint q = screen_point(view,cam,camera_vector(cam,ax_sub(position,cam->origin)));
+    AxPoint relative = ax_sub(ax_sub(position,cam->anchor),cam->origin);
+    AxPoint q = screen_point(view,cam,camera_vector(cam,relative));
     return (AxPoint){x+0.5-q.x, y+0.5-q.y, 0};
 }
 
@@ -471,7 +472,8 @@ int ax_pick_scene(const AxView *view, AxScene scene,
     AxPick pick;
     if (ax_scene_part(scene,index,&part,&local) != AX_OK ||
         !refine(view,hit,&local,x,y,&pick)) return 0;
-    AxPoint position = ax_pose_point(part.pose,pick.position);
+    AxPoint relative = ax_sub(pick.position,hit->part->camera.anchor);
+    AxPoint position = ax_pose_point(hit->part->pose,relative);
     if (!ax_finite(position)) return 0;
     AxLocation at = {info.state,hit->part->occurrence,hit->part->definition,pick.section.u,pick.v};
     *out = (AxScenePick){at,position,pick.seed_u,pick.seed_v,
@@ -634,6 +636,15 @@ static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double a
             if (ax_scene_part(scene,i,&o,&local) != AX_OK) goto fail;
             Part *part = view->parts+i;
             part->pose = o.pose;
+            if (info.attachments) {
+                AxAttachment link;
+                if (ax_design_attachment(scene,o.id,&link) != AX_OK) goto fail;
+                if (link.parent) {
+                    /* Use the same point-relative frame as the design evaluator. */
+                    part->camera.anchor = link.anchor;
+                    part->pose.translation = link.world;
+                }
+            }
             part->occurrence = o.id;
             if (!sample_part(view,part,&local)) goto fail;
         }

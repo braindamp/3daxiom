@@ -15,7 +15,7 @@ typedef struct AxDesignEdit AxDesignEdit;
 typedef struct { const AxDesign *design; const AxDesignEdit *edit; } AxScene;
 typedef struct {
     uint64_t id, revision, state;
-    size_t definitions, occurrences;
+    size_t definitions, occurrences, attachments;
 } AxDesignInfo;
 
 /* Columns of a proper rotation followed by world translation in mm. */
@@ -33,11 +33,20 @@ typedef struct {
     double u, v;
 } AxLocation;
 
+/* The two material addresses own the relation. The local anchor and
+   shared world point are derived for this scene, never persisted. */
+typedef struct {
+    uint64_t child, parent; /* zero parent denotes a free occurrence */
+    double u, v, parent_u, parent_v;
+    AxPoint anchor, world;
+} AxAttachment;
+
 /* Per-occurrence preview effects. Shape means the effective base changes,
    even when a retained decision keeps the observed point stationary. */
 enum {
     AX_ADDED = 1, AX_PLACEMENT_CHANGED = 2, AX_SHAPE_CHANGED = 4,
-    AX_OWNER_CHANGED = 8, AX_RADIUS_MASKED = 16, AX_ORIGIN_CHANGED = 32
+    AX_OWNER_CHANGED = 8, AX_RADIUS_MASKED = 16, AX_ORIGIN_CHANGED = 32,
+    AX_ATTACHMENT_CHANGED = 64
 };
 
 int ax_design_create(uint64_t id, AxDesign **out);
@@ -51,6 +60,11 @@ int ax_design_definition(AxScene scene, uint64_t id, AxSpan *out);
 int ax_locate(AxScene scene, uint64_t occurrence, double u, double v, AxLocation *out);
 /* Resolve the selected placement and its local decisions directly. */
 int ax_occurrence_at(AxScene scene, AxLocation at, AxOccurrence *out);
+int ax_design_attachment(AxScene scene, uint64_t child, AxAttachment *out);
+/* World motion in mm per mm of the owner's shared cylinder radius.
+   Includes every occurrence along the chain, including repeated definitions. */
+int ax_world_radius_response(AxScene scene, AxLocation at, AxLocation owner,
+                             AxRadiusResponse *out);
 int ax_world_point(AxScene scene, AxLocation at, AxPoint *out);
 /* The same material address on every occurrence of this definition,
    in occurrence order. The scene occurrence count is sufficient capacity.
@@ -61,11 +75,18 @@ int ax_family_points(AxScene scene, AxLocation at, AxPlacedPoint *out,
 int ax_world_differential(AxScene scene, AxLocation at, AxDifferential *out);
 int ax_world_normal(AxScene scene, AxLocation at, AxPoint *out);
 
-/* Proposals own just the changed inputs. Free each with ax_edit_free,
+/* Proposals own the changed inputs and resolved joins. Free each with ax_edit_free,
    including after acceptance. IDs are nonzero and unique within each kind.
    Supply an accepted definition once, then NULL to reuse its ID. */
 int ax_design_add(const AxDesign *design, const AxSpan *definition,
                   AxOccurrence occurrence, AxDesignEdit **out);
+/* Child translation follows the two points until explicitly detached.
+   Orient supplies the three world axes and leaves translation ownership intact. */
+int ax_design_attach(const AxDesign *design, AxLocation child, AxLocation parent,
+                     AxDesignEdit **out);
+int ax_design_detach(const AxDesign *design, AxLocation child, AxDesignEdit **out);
+int ax_design_orient(const AxDesign *design, AxLocation at, AxPoint x, AxPoint y,
+                     AxPoint z, AxDesignEdit **out);
 int ax_design_pose(const AxDesign *design, AxLocation at, AxPose pose, AxDesignEdit **out);
 int ax_design_move(const AxDesign *design, AxLocation at, AxPoint destination,
                    AxDesignEdit **out);

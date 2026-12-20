@@ -3,8 +3,9 @@
 #include "vector.h"
 #include <float.h>
 #include <stdlib.h>
+#include <string.h>
 
-enum Change { ADD, POSE, RADIUS, HEIGHT, LOCAL };
+enum Change { ADD, POSE, RADIUS, HEIGHT, LOCAL, JOIN };
 
 /* Overlay one changed owner. Only ADD can introduce both kinds at once.
    No pointer into the accepted arrays survives in an edit. */
@@ -12,6 +13,8 @@ struct AxDesignEdit {
     uint64_t source, state;
     enum Change change;
     AxOccurrence occurrence;
+    size_t count;
+    AxAttachment *joins;
     int has_definition;
     AxSpan definition[];
 };
@@ -65,12 +68,14 @@ int ax_design_create(uint64_t id, AxDesign **out) {
 
 void ax_design_free(AxDesign *d) {
     if (!d) return;
+    free(d->joins);
     free(d->definitions);
     free(d->occurrences);
     free(d);
 }
 
 void ax_edit_free(AxDesignEdit *edit) {
+    if (edit) free(edit->joins);
     free(edit);
 }
 
@@ -81,6 +86,7 @@ int ax_design_info(AxScene scene, AxDesignInfo *out) {
     if (e) {
         if (e->source != info.state) return AX_STALE;
         info.state = e->state;
+        info.attachments = e->count;
         ++info.revision;
         if (e->change == ADD) {
             ++info.occurrences;
@@ -130,25 +136,63 @@ static double radius(const AxSpan *s, const AxOccurrence *o) {
     return o->has_radius ? o->radius : s->forms[0].radius;
 }
 
-static uint32_t effects(const AxDesign *d, const AxDesignEdit *e, const AxOccurrence *old) {
-    const AxOccurrence *next = &e->occurrence;
-    if (e->change == ADD) return 0;
-    if (e->change == POSE)
-        return old->id == next->id && !same_pose(old->pose,next->pose) ? AX_PLACEMENT_CHANGED : 0;
-    if (e->change == LOCAL) {
-        if (old->id != next->id) return 0;
-        const AxSpan *s = definition((AxScene){d,NULL},old->definition);
-        uint32_t bits = old->has_radius != next->has_radius ? AX_OWNER_CHANGED : 0;
-        if (old->origin.kind != next->origin.kind || old->origin.source != next->origin.source)
-            bits |= AX_ORIGIN_CHANGED;
-        if (radius(s,old) != radius(s,next)) bits |= AX_SHAPE_CHANGED;
-        return bits;
+static const AxAttachment *joint(AxScene scene, uint64_t child) {
+    size_t n = scene.edit ? scene.edit->count : scene.design->info.attachments;
+    const AxAttachment *links = scene.edit ? scene.edit->joins : scene.design->joins;
+    for (size_t i = 0; i < n; ++i)
+        if (links[i].child == child) return &links[i];
+    return NULL;
+}
+
+int ax_design_attachment(AxScene scene, uint64_t child, AxAttachment *out) {
+    AxDesignInfo info;
+    int status = ax_design_info(scene,&info);
+    if (status != AX_OK) return status;
+    if (!out || !occurrence(scene,child)) return AX_INVALID;
+    const AxAttachment *link = joint(scene,child);
+    *out = link ? *link : (AxAttachment){.child=child};
+    return AX_OK;
+}
+
+/* Subtract in the child frame first. At the join this returns the
+   parent's actual point without subtracting and adding a world offset. */
+static AxPoint placed(const AxOccurrence *o, const AxAttachment *link, AxPoint p) {
+    if (!link) return ax_pose_point(o->pose,p);
+    return ax_add(link->world,rotate(o->pose,ax_sub(p,link->anchor)));
+}
+
+static AxPose placement(AxScene scene, const AxOccurrence *o) {
+    AxPose pose = o->pose;
+    const AxAttachment *link = joint(scene,o->id);
+    if (link) pose.translation = placed(o,link,(AxPoint){0});
+    return pose;
+}
+
+static int shape_changed(AxScene scene, const AxOccurrence *o) {
+    const AxDesignEdit *e = scene.edit;
+    if (e->change == LOCAL && e->occurrence.id == o->id) {
+        AxScene before = {scene.design,NULL};
+        const AxSpan *s = definition(before,o->definition);
+        return radius(s,occurrence(before,o->id)) != radius(s,o);
     }
-    if (old->definition != e->definition->id) return 0;
-    if (e->change == RADIUS && old->has_radius) return AX_RADIUS_MASKED;
-    const AxSpan *s = definition((AxScene){d,NULL},old->definition);
-    return s->forms[0].radius != e->definition->forms[0].radius ||
-           s->cylinder.height != e->definition->cylinder.height ? AX_SHAPE_CHANGED : 0;
+    if (!e->has_definition || e->definition->id != o->definition) return 0;
+    const AxSpan *s = definition((AxScene){scene.design,NULL},o->definition);
+    return s && (radius(s,o) != radius(e->definition,o) ||
+                 s->cylinder.height != e->definition->cylinder.height);
+}
+
+static uint32_t effects(AxScene scene, const AxOccurrence *old, const AxOccurrence *next) {
+    const AxDesignEdit *e = scene.edit;
+    AxScene before = {scene.design,NULL};
+    uint32_t bits = same_pose(placement(before,old),next->pose) ? 0 : AX_PLACEMENT_CHANGED;
+    if (shape_changed(scene,next)) bits |= AX_SHAPE_CHANGED;
+    if (e->change == JOIN && e->occurrence.id == old->id) bits |= AX_ATTACHMENT_CHANGED;
+    if (old->has_radius != next->has_radius) bits |= AX_OWNER_CHANGED;
+    if (old->origin.kind != next->origin.kind || old->origin.source != next->origin.source)
+        bits |= AX_ORIGIN_CHANGED;
+    if (e->change == RADIUS && old->definition == e->definition->id && old->has_radius)
+        bits |= AX_RADIUS_MASKED;
+    return bits;
 }
 
 int ax_design_occurrence(AxScene scene, size_t index, AxOccurrence *out, uint32_t *impact) {
@@ -163,7 +207,8 @@ int ax_design_occurrence(AxScene scene, size_t index, AxOccurrence *out, uint32_
     } else {
         const AxOccurrence *old = &scene.design->occurrences[index];
         *out = e && e->occurrence.id == old->id ? e->occurrence : *old;
-        if (impact) *impact = e ? effects(scene.design,e,old) : 0;
+        out->pose = placement(scene,out);
+        if (impact) *impact = e ? effects(scene,old,out) : 0;
     }
     return AX_OK;
 }
@@ -197,6 +242,55 @@ static int check_occurrence(const AxSpan *s, const AxOccurrence *o) {
     return ax_validate(effective(s,o,&scratch));
 }
 
+static int local_point(AxScene scene, const AxOccurrence *o, double u, double v, AxPoint *out) {
+    AxSpan scratch;
+    return ax_point(effective(definition(scene,o->definition),o,&scratch),u,v,out);
+}
+
+/* Find a parent whose own placement is already known. Existing chains
+   retain their order on ordinary shape edits. No iterative constraint solve. */
+static int resolve_joins(AxScene scene, AxAttachment *links, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        size_t k = i;
+        const AxAttachment *up = NULL;
+        for (; k < count; ++k) {
+            up = joint(scene,links[k].parent);
+            if (!up || up < links+i) break;
+        }
+        if (k == count) return AX_CYCLE;
+        AxAttachment swap = links[k];
+        links[k] = links[i];
+        links[i] = swap;
+        AxAttachment *link = links+i;
+        const AxOccurrence *child = occurrence(scene,link->child);
+        const AxOccurrence *parent = occurrence(scene,link->parent);
+        if (!child || !parent || joint(scene,child->id) != link) return AX_INVALID;
+        /* Existing links carry their last resolved points into a preview.
+           Only evaluate an endpoint again when its inputs changed. */
+        const AxDesignEdit *edit = scene.edit;
+        int fresh = !edit || (edit->change == JOIN && edit->occurrence.id == child->id);
+        if (fresh || shape_changed(scene,child)) {
+            int status = local_point(scene,child,link->u,link->v,&link->anchor);
+            if (status != AX_OK) return status;
+        }
+        int moved = fresh || edit->occurrence.id == parent->id;
+        if (!moved && up) {
+            const AxAttachment *previous = joint((AxScene){scene.design,NULL},parent->id);
+            moved = !previous || !same_vector(previous->world,up->world) ||
+                    !same_vector(previous->anchor,up->anchor);
+        }
+        if (moved || shape_changed(scene,parent)) {
+            AxPoint p;
+            int status = local_point(scene,parent,link->parent_u,link->parent_v,&p);
+            if (status != AX_OK) return status;
+            link->world = placed(parent,up,p);
+        }
+        if (!ax_finite(link->world) || !ax_finite(placed(child,link,(AxPoint){0})))
+            return AX_NUMERIC;
+    }
+    return AX_OK;
+}
+
 int ax_design_restore(AxDesign *d) {
     if (!d->info.id || !d->info.revision || d->info.state) return AX_INVALID;
     for (size_t i = 0; i < d->info.definitions; ++i) {
@@ -210,7 +304,8 @@ int ax_design_restore(AxDesign *d) {
         int status = check_occurrence(definition((AxScene){d,NULL},o->definition),o);
         if (status != AX_OK) return status;
     }
-    return ax_new_state(&d->info.state,0);
+    int status = resolve_joins((AxScene){d,NULL},d->joins,d->info.attachments);
+    return status == AX_OK ? ax_new_state(&d->info.state,0) : status;
 }
 
 int ax_locate(AxScene scene, uint64_t id, double u, double v, AxLocation *out) {
@@ -243,7 +338,10 @@ int ax_occurrence_at(AxScene scene, AxLocation at, AxOccurrence *out) {
     const AxOccurrence *o;
     const AxSpan *s;
     int status = resolve(scene,at,&o,&s);
-    if (status == AX_OK) *out = *o;
+    if (status == AX_OK) {
+        *out = *o;
+        out->pose = placement(scene,o);
+    }
     return status;
 }
 
@@ -257,7 +355,7 @@ int ax_world_point(AxScene scene, AxLocation at, AxPoint *out) {
     AxPoint p;
     status = ax_point(effective(s,o,&scratch),at.u,at.v,&p);
     if (status != AX_OK) return status;
-    p = ax_pose_point(o->pose,p);
+    p = placed(o,joint(scene,o->id),p);
     if (!ax_finite(p)) return AX_NUMERIC;
     *out = p;
     return AX_OK;
@@ -289,7 +387,7 @@ int ax_family_points(AxScene scene, AxLocation at, AxPlacedPoint *out,
             status = ax_point(effective(s,&o,&scratch),at.u,at.v,&local);
             if (status != AX_OK) return status;
         }
-        AxPoint p = ax_pose_point(o.pose,local);
+        AxPoint p = placed(&o,joint(scene,o.id),local);
         if (!ax_finite(p)) return AX_NUMERIC;
         at.occurrence = o.id;
         out[n++] = (AxPlacedPoint){at,p};
@@ -312,7 +410,7 @@ int ax_world_differential(AxScene scene, AxLocation at, AxDifferential *out) {
     AxDifferential p;
     status = ax_differential(effective(s,o,&scratch),section(s,at.u),at.v,&p);
     if (status != AX_OK) return status;
-    p.position = ax_pose_point(o->pose,p.position);
+    p.position = placed(o,joint(scene,o->id),p.position);
     p.du = rotate(o->pose,p.du);
     p.dv = rotate(o->pose,p.dv);
     if (!ax_finite(p.position) || !ax_finite(p.du) || !ax_finite(p.dv)) return AX_NUMERIC;
@@ -333,8 +431,63 @@ int ax_world_normal(AxScene scene, AxLocation at, AxPoint *out) {
     return status;
 }
 
+int ax_world_radius_response(AxScene scene, AxLocation at, AxLocation owner,
+                             AxRadiusResponse *out) {
+    if (!out) return AX_INVALID;
+    const AxOccurrence *o;
+    const AxSpan *s, *source;
+    int status = resolve(scene,owner,&o,&source);
+    if (status != AX_OK) return status;
+    if (!source->cylinder.mode) return AX_INVALID;
+    status = resolve(scene,at,&o,&s);
+    if (status != AX_OK) return status;
+
+    /* Expand the point relation up to the free root. A local exception
+       cancels only this part's term. Its parent can still carry motion. */
+    AxPoint sum = {0};
+    double u = at.u, v = at.v;
+    for (;;) {
+        const AxAttachment *link = joint(scene,o->id);
+        if (o->definition == source->id && !o->has_radius &&
+            !(link && u == link->u && v == link->v)) {
+            AxRadiusResponse p, anchor = {0};
+            AxSection ref = section(source,u);
+            status = ax_radius_response(source,ref,v,ref,&p);
+            if (status == AX_OK && link)
+                status = ax_radius_response(source,section(source,link->u),link->v,ref,&anchor);
+            if (status != AX_OK) return status;
+            sum = ax_add(sum,rotate(o->pose,ax_sub(p.per_mm,anchor.per_mm)));
+        }
+        if (!link) break;
+        o = occurrence(scene,link->parent);
+        u = link->parent_u;
+        v = link->parent_v;
+    }
+    if (!ax_finite(sum)) return AX_NUMERIC;
+    *out = (AxRadiusResponse){sum,source->forms[0].radius};
+    return AX_OK;
+}
+
+static int preview_joins(const AxDesign *d, AxDesignEdit *edit, const AxAttachment *add) {
+    size_t count = d->info.attachments;
+    if (edit->change == JOIN) {
+        if (add) ++count;
+        else --count;
+    }
+    if (!count) return AX_OK;
+    edit->joins = calloc(count,sizeof *edit->joins);
+    if (!edit->joins) return AX_MEMORY;
+    for (size_t i = 0; i < d->info.attachments; ++i) {
+        if (edit->change == JOIN && !add && d->joins[i].child == edit->occurrence.id) continue;
+        edit->joins[edit->count++] = d->joins[i];
+    }
+    if (add) edit->joins[edit->count++] = *add;
+    if (edit->change == ADD) return AX_OK;
+    return resolve_joins((AxScene){d,edit},edit->joins,count);
+}
+
 static int propose(const AxDesign *d, enum Change change, const AxOccurrence *o,
-                   const AxSpan *s, AxDesignEdit **out) {
+                   const AxSpan *s, const AxAttachment *add, AxDesignEdit **out) {
     if (!out) return AX_INVALID;
     if (d->info.revision == UINT64_MAX) return AX_EXHAUSTED;
     AxDesignEdit *edit = calloc(1,sizeof *edit + (s ? sizeof *s : 0));
@@ -349,8 +502,9 @@ static int propose(const AxDesign *d, enum Change change, const AxOccurrence *o,
         if (status == AX_OK && change == ADD)
             status = ax_new_state(&edit->definition->state,1);
     }
+    if (status == AX_OK) status = preview_joins(d,edit,add);
     if (status == AX_OK) *out = edit;
-    else free(edit);
+    else ax_edit_free(edit);
     return status;
 }
 
@@ -367,14 +521,53 @@ int ax_design_add(const AxDesign *d, const AxSpan *s, AxOccurrence o, AxDesignEd
     }
     int status = check_occurrence(s ? s : existing,&o);
     if (status != AX_OK) return status;
-    return propose(d,ADD,&o,s,out);
+    return propose(d,ADD,&o,s,NULL,out);
 }
 
 static int change_occurrence(const AxDesign *d, const AxSpan *s, AxOccurrence next,
                              enum Change change, AxDesignEdit **out) {
     int status = check_occurrence(s,&next);
     if (status != AX_OK) return status;
-    return propose(d,change,&next,NULL,out);
+    return propose(d,change,&next,NULL,NULL,out);
+}
+
+int ax_design_attach(const AxDesign *d, AxLocation child, AxLocation parent,
+                     AxDesignEdit **out) {
+    AxScene scene = {d,NULL};
+    const AxOccurrence *o, *p;
+    const AxSpan *s, *base;
+    int status = resolve(scene,child,&o,&s);
+    if (status == AX_OK) status = resolve(scene,parent,&p,&base);
+    if (status != AX_OK) return status;
+    if (joint(scene,o->id)) return AX_ATTACHED;
+    AxAttachment link = {.child=o->id,.parent=p->id,.u=child.u,.v=child.v,
+                         .parent_u=parent.u,.parent_v=parent.v};
+    if (s->cylinder.periodic && link.v == 1) link.v = 0;
+    if (base->cylinder.periodic && link.parent_v == 1) link.parent_v = 0;
+    AxOccurrence next = *o;
+    next.pose.translation = (AxPoint){0};
+    return propose(d,JOIN,&next,NULL,&link,out);
+}
+
+int ax_design_detach(const AxDesign *d, AxLocation child, AxDesignEdit **out) {
+    AxScene scene = {d,NULL};
+    AxOccurrence next;
+    int status = ax_occurrence_at(scene,child,&next);
+    if (status != AX_OK) return status;
+    if (!joint(scene,next.id)) return AX_INVALID;
+    /* The resolved translation becomes the new free placement. */
+    return propose(d,JOIN,&next,NULL,NULL,out);
+}
+
+int ax_design_orient(const AxDesign *d, AxLocation at, AxPoint x, AxPoint y,
+                     AxPoint z, AxDesignEdit **out) {
+    const AxOccurrence *o;
+    const AxSpan *s;
+    int status = resolve((AxScene){d,NULL},at,&o,&s);
+    if (status != AX_OK) return status;
+    AxOccurrence next = *o;
+    next.pose = (AxPose){x,y,z,o->pose.translation};
+    return change_occurrence(d,s,next,POSE,out);
 }
 
 int ax_design_pose(const AxDesign *d, AxLocation at, AxPose pose, AxDesignEdit **out) {
@@ -382,6 +575,7 @@ int ax_design_pose(const AxDesign *d, AxLocation at, AxPose pose, AxDesignEdit *
     const AxSpan *s;
     int status = resolve((AxScene){d,NULL},at,&o,&s);
     if (status != AX_OK) return status;
+    if (joint((AxScene){d,NULL},o->id)) return AX_ATTACHED;
     AxOccurrence next = *o;
     next.pose = pose;
     return change_occurrence(d,s,next,POSE,out);
@@ -392,6 +586,7 @@ int ax_design_move(const AxDesign *d, AxLocation at, AxPoint destination, AxDesi
     const AxSpan *s;
     int status = resolve((AxScene){d,NULL},at,&o,&s);
     if (status != AX_OK) return status;
+    if (joint((AxScene){d,NULL},o->id)) return AX_ATTACHED;
     AxPoint local;
     AxSpan scratch;
     status = ax_point(effective(s,o,&scratch),at.u,at.v,&local);
@@ -425,7 +620,7 @@ static int dimension(const AxDesign *d, AxLocation at, double value,
             if (status != AX_OK) return status;
         }
     }
-    return propose(d,change,NULL,&p.after,out);
+    return propose(d,change,NULL,&p.after,NULL,out);
 }
 
 int ax_shared_radius(const AxDesign *d, AxLocation at, double value, AxDesignEdit **out) {
@@ -485,6 +680,13 @@ int ax_design_accept(AxDesign *d, const AxDesignEdit *e) {
     if (status == AX_OK && e->has_definition) status = ax_new_state(&span_state,0);
     if (status == AX_OK && e->change == ADD) status = reserve_addition(d,e->has_definition);
     if (status != AX_OK) return status;
+    if (e->count > d->info.attachments) {
+        AxAttachment *links = realloc(d->joins,e->count*sizeof *links);
+        if (!links) return AX_MEMORY;
+        d->joins = links;
+    }
+    if (e->count) memcpy(d->joins,e->joins,e->count*sizeof *d->joins);
+    d->info.attachments = e->count;
     if (e->has_definition) {
         size_t i = e->change == ADD ? d->info.definitions++ : definition_index(d,e->definition->id);
         d->definitions[i] = *e->definition;
