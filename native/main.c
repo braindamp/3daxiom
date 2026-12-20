@@ -44,12 +44,12 @@ typedef struct {
 static const char help[] =
     "ok help mm | line NAME X Y Z X Y Z | cubic NAME (X Y Z)x4"
     " | arc NAME CX CY CZ R NX NY NZ HX HY HZ TURNS | radius HANDLE R"
-    " | cylinder ID ARC H [base|required] [locked|free] | cylinder ARC H [base|required]"
+    " | cylinder ID ARC H [base|required] [locked|free|periodic] | cylinder ARC H [base|required] [periodic]"
     " | height HANDLE H | cylinder-mode HANDLE base|required"
     " | span ID A B [locked|free] | section U | point U V | snapshot NAME HANDLE"
     " | keep|move HANDLE CURVE [LEFT RIGHT] | keep|move HANDLE X Y Z [LEFT RIGHT]"
     " | active [1|2|section] | keep-point|move-point HANDLE [X Y Z] [LEFT RIGHT] [local V0 V1] [from KIND ID] [holding HANDLE]"
-    " | complete HANDLE [LEFT RIGHT] cubic|local V0 V1 | sample HANDLE V"
+    " | complete HANDLE [LEFT RIGHT] cubic|ring|local V0 V1 | sample HANDLE V"
     " | boundaries A B | release [HANDLE] | preview FILE.png [SIZE AZ EL] | info"
     " | view FILE.png [SIZE AZ EL] | obj FILE [STEPS]"
     " | camera IMAGE W H Qx12 | guide ID X0 Y0 X1 Y1 | project HANDLE"
@@ -182,6 +182,11 @@ static uint32_t cylinder_mode(const char *token)
 
 static const char *cylinder(const Session *s, int n, char **args, AxContribution *c)
 {
+    uint32_t periodic = s->span.cylinder.periodic;
+    if (n >= 3 && !strcmp(args[n-1], "periodic")) {
+        periodic = 1;
+        --n;
+    }
     if (n != 2 && n != 3) return "syntax";
     const Named *rim = curve(s, args[0]);
     if (!rim) return "unknown_curve";
@@ -194,7 +199,7 @@ static const char *cylinder(const Session *s, int n, char **args, AxContribution
     c->a = c->b = (AxCurve){0};
     c->forms[0] = rim->form;
     c->forms[1] = (AxForm){0};
-    c->cylinder = (AxCylinder){height, mode};
+    c->cylinder = (AxCylinder){height, mode, periodic};
     return NULL;
 }
 
@@ -285,6 +290,7 @@ static const char *const origins[] = {
 
 static const AxPointDecision *retained(const AxSpan *s, double u, double v)
 {
+    if (s->cylinder.periodic && v == 1) v = 0;
     for (int i = 0; i < AX_POINTS; ++i) {
         const AxPointDecision *p = s->points+i;
         if (p->mode && p->u.station == u && p->v == v) return p;
@@ -315,10 +321,12 @@ static void describe_point(const AxSpan *s, unsigned i)
     }
     AxInfluence field;
     if (ax_influence(s, i, &field) != AX_OK) return;
-    const char *rule = field.rule == AX_LOCAL ? "local" :
+    const char *rule = field.rule == AX_RING ? "ring" : field.rule == AX_LOCAL ? "local" :
                        field.rule == AX_CARDINAL ? "protected-cubic" : "equal-inner";
-    printf(" from %s %" PRIu64 " completion %s endpoints fixed support_v %.17g %.17g",
-           origins[p->origin.kind], p->origin.source, rule, p->response.left, p->response.right);
+    printf(" from %s %" PRIu64 " completion %s %s support_v %.17g %.17g",
+           origins[p->origin.kind], p->origin.source, rule,
+           s->cylinder.periodic ? "periodic" : "endpoints fixed",
+           p->response.left, p->response.right);
     printf(" effective %.17g %.17g %.17g %.17g",
            field.u.left, field.u.right, field.v.left, field.v.right);
     double amplification = field.amplification;
@@ -331,6 +339,7 @@ static void describe_point(const AxSpan *s, unsigned i)
 static void describe_cylinder(const AxSpan *s)
 {
     if (!s->cylinder.mode) return;
+    if (s->cylinder.periodic) printf(" periodic");
     printf(" cylinder %s base_radius_mm %.17g shared both_rims signed_height_mm %.17g",
            s->cylinder.mode == AX_CYLINDER_REQUIRED ? "required" : "base",
            s->forms[0].radius, s->cylinder.height);
@@ -368,7 +377,7 @@ static void describe_boundary(const AxSpan *span, double u)
     printf(" start");
     print_point(f.start);
     printf(" turns %.17g%s radius_mm %.17g length_mm %.17g curvature_per_mm",
-           f.turns, fabs(f.turns) == 1 ? " cut" : "", f.radius,
+           f.turns, fabs(f.turns) == 1 && !span->cylinder.periodic ? " cut" : "", f.radius,
            f.radius*(6.28318530717958647692*fabs(f.turns)));
     double curvature = 1/f.radius;
     if (isfinite(curvature)) printf(" %.17g", curvature);
@@ -419,6 +428,7 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
     } else if (!number(a[1], &u) || (point && !number(a[2], &v))) {
         return "invalid_parameter";
     }
+    if (point && span->cylinder.periodic && v == 1) v = 0;
     AxSection section;
     int rc = ax_observe(span, u, &section);
     if (rc != AX_OK) return core_error(rc);
@@ -442,7 +452,8 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
                 printf(" control radius height");
             else if ((u == 0 || u == 1) && ax_boundary_form(span, u == 1).kind == AX_ARC)
                 printf(" control radius");
-            else if (u == 0 || u == 1 || v == 0 || v == 1) printf(" control protected");
+            else if (u == 0 || u == 1 || (!span->cylinder.periodic && (v == 0 || v == 1)))
+                printf(" control protected");
             else if (retained(span, u, v)) printf(" control current");
             else if (span->mode && u == span->region.station) printf(" control section");
             else if (span->points[1].mode) printf(" control occupied use active");
@@ -460,7 +471,7 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
         }
         for (int i = 0; i < AX_POINTS; ++i) {
             AxRegion r = profile.terms[i].local;
-            if (!r.station) continue;
+            if (!profile.terms[i].has_local) continue;
             printf(" plus quintic %.17g %.17g %.17g delta", r.left, r.station, r.right);
             print_point(profile.terms[i].delta);
         }
@@ -508,14 +519,15 @@ static const char *place(Session *s, int n, char **a)
         if (!prior) return "no_correspondence";
     }
     if (complete && (hold || supplied || !prior)) return "invalid_completion";
-    AxResponse response = prior ? prior->response : (AxResponse){0, 1, AX_EQUAL_INNER};
+    AxResponse full = {0, 1, s->span.cylinder.periodic ? AX_RING : AX_EQUAL_INNER};
+    AxResponse response = prior ? prior->response : full;
     if (n >= 5 && !strcmp(a[n-3], "local")) {
         if (!number(a[n-2], &response.left) || !number(a[n-1], &response.right))
             return "invalid_support";
         response.rule = AX_LOCAL;
         n -= 3;
-    } else if (n >= 3 && !strcmp(a[n-1], "cubic")) {
-        response = (AxResponse){0, 1, AX_EQUAL_INNER};
+    } else if (n >= 3 && (!strcmp(a[n-1], "cubic") || !strcmp(a[n-1], "ring"))) {
+        response = (AxResponse){0, 1, !strcmp(a[n-1], "ring") ? AX_RING : AX_EQUAL_INNER};
         --n;
     } else if (complete) return "syntax";
     double l = 0, r = 1;
@@ -561,7 +573,7 @@ static const char *place(Session *s, int n, char **a)
         AxPlacement pair[] = {
             {h->section, h->v, p, l, r, origin, response, mode},
             {hold->section, hold->v, fixed, 0, 1, {hold->section.revision, AX_SNAPSHOT},
-             {0, 1, AX_EQUAL_INNER}, AX_KEEP}
+             full, AX_KEEP}
         };
         rc = ax_place_pair(&s->span, pair, &s->proposal);
     } else {
@@ -732,7 +744,7 @@ static const char *radius_control(Session *s, int n, char **a)
 static const char *draft_point(Session *s, int n, char **a)
 {
     AxContribution *c = &s->draft;
-    AxPointGoal g = {.u={0,0,1}, .response={0,1,AX_EQUAL_INNER}};
+    AxPointGoal g = {.u={0,0,1}, .response={0,1,0}};
     if (!strcmp(a[0], "hold")) {
         if (n != 2) return "syntax";
         const Observation *h = lookup(s, a[1]);
@@ -811,7 +823,13 @@ static const char *contribute(Session *s, int n, char **a)
         return NULL;
     } else if (!strcmp(cmd, "offer")) {
         if (n != 1) return "syntax";
-        int rc = ax_contribute(s->span.id ? &s->span : NULL, c, &s->proposal);
+        /* Points may precede the topology. Resolve defaults only at offer. */
+        AxContribution input = *c;
+        int periodic = c->boundaries ? c->cylinder.periodic : s->span.cylinder.periodic;
+        for (unsigned i = 0; i < input.count; ++i)
+            if (!input.points[i].response.rule)
+                input.points[i].response.rule = periodic ? AX_RING : AX_EQUAL_INNER;
+        int rc = ax_contribute(s->span.id ? &s->span : NULL, &input, &s->proposal);
         if (rc != AX_OK) return core_error(rc);
         const char *error = publish(s, "contribution");
         if (!error) {
@@ -890,8 +908,8 @@ static const char *propose(Session *s, int n, char **a)
         else if (n == 2) {
             const Observation *h = lookup(s, a[1]);
             if (!h) return "unknown_handle";
-            if (h->has_v && h->v == 0) return "not_retained";
-            rc = ax_release_at(&s->span, h->section, h->has_v ? h->v : 0, &s->proposal);
+            rc = h->has_v ? ax_release_point(&s->span, h->section, h->v, &s->proposal)
+                          : ax_release_section(&s->span, h->section, &s->proposal);
         } else return "syntax";
         if (rc != AX_OK) return core_error(rc);
     } else if (!strcmp(a[0], "boundaries") || !strcmp(a[0], "cylinder")) {

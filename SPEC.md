@@ -10,7 +10,7 @@ The coordinate u goes from A to B. The coordinate v runs along both curves. Both
 
 ## Circular boundaries
 
-`arc NAME CX CY CZ R NX NY NZ HX HY HZ TURNS` supplies the centre, positive radius, plane normal, start direction hint and signed sweep. Project the hint into the plane and normalise it to e. With unit normal n the second axis is n × e. Reject zero or ill-conditioned directions. The angle at v is 2π × TURNS × v. Allow 0 < |TURNS| ≤ 1. A full turn shares one endpoint value with two material sides at the cut. There is no periodic constraint.
+`arc NAME CX CY CZ R NX NY NZ HX HY HZ TURNS` supplies the centre, positive radius, plane normal, start direction hint and signed sweep. Project the hint into the plane and normalise it to e. With unit normal n the second axis is n × e. Reject zero or ill-conditioned directions. The angle at v is 2π × TURNS × v. Allow 0 < |TURNS| ≤ 1. A full turn shares one endpoint value with two material sides at the cut. A full turn alone implies no periodic constraint.
 
 Use the name with `span` or `boundaries`, including in drafts. A boundary observation at u = 0 or 1 reports its frame, sweep, radius, length and curvature magnitude. `radius HANDLE R` proposes a new radius for that one observed arc. It preserves angular correspondence, reapplies active decisions and checks side locks. Equal radii on independent boundaries remain independent. Whole-section targets still require a line or cubic.
 
@@ -24,7 +24,7 @@ The sign of the sweep is carried by B. This is the [analytic section law](GEOMET
 
 ## Shared cylindrical base
 
-`cylinder ID ARC H [base|required] [locked|free]` creates a span from one named arc and a nonzero signed height in millimetres. Use `cylinder ARC H [base|required]` in a draft or to propose a replacement base. The first rim fixes the origin, normal, radius, start direction and signed sweep. Each base section is that arc translated by uH along its normal. Partial sweeps and cut full turns use the same law. Only explicit creation of a shared definition links the rims.
+`cylinder ID ARC H [base|required] [locked|free|periodic]` creates a span from one named arc and a nonzero signed height in millimetres. Use `cylinder ARC H [base|required]` in a draft or to propose a replacement base. The first rim fixes the origin, normal, radius, start direction and signed sweep. Each base section is that arc translated by uH along its normal. Partial sweeps and cut full turns use the same law. Only explicit creation of a shared definition links the rims.
 
 Any current point or section handle on a cylinder addresses its dimensions. `radius HANDLE R` changes the shared radius of both rims. `height HANDLE H` moves the opposite rim while keeping the first fixed. Proposals and observations report the shared scope and base dimensions. These dimensions can differ from measurements on a locally deformed section.
 
@@ -33,6 +33,16 @@ Any current point or section handle on a cylinder addresses its dimensions. `rad
 - `cylinder-mode HANDLE base|required` proposes a change of requirement with all current decisions in place. Explicitly relax a required cylinder before replacing it with independent boundaries.
 
 In C set `AxContribution.boundaries` to 1, set `forms[0]` to the defining arc and supply `cylinder.height` and `cylinder.mode`. Leave the second form zero. Read the derived rims with `ax_boundary_form`. Rust exposes `Contribution::cylinder` and `Span::cylinder`. Reusing two boundary snapshots as a pair creates independent owners.
+
+## Periodic cylinder editing
+
+Append `periodic` to a full-turn cylinder at creation, including in a draft. The first and last angular coordinates then name one material point. Observations and stored decisions use v = 0 for that point. The topology persists across edits. Cut spans retain separate sides. Side locks and whole-section cubic targets apply only to cut spans.
+
+The default `ring` response tapers smoothly to zero opposite a lone point. For two full-ring decisions at the same u, each response reaches zero at the other point. Their [weights](GEOMETRY.md#closure-and-the-first-implementation-boundary) sum to one around the ring. Use `local V0 V1` with V0 greater than V1 for a narrower interval crossing the seam. The selected point must lie strictly inside the interval. Use `complete HANDLE ring` to restore full permission.
+
+Effective support is reported in unwrapped coordinates around the station. A wrapped change can require the entire v range in the conservative proposal box. Picks use the same material identity. OBJ shares seam positions while keeping distinct texture coordinates at 0 and 1.
+
+Set `AxCylinder.periodic` to 1 or Rust `Cylinder::periodic` to true. Use `AX_RING` or `Completion::Ring` for explicit full-ring placement. `ax_release_point` accepts a seam point, while `ax_release_section` names a whole section. Rust `release_at` uses `Some(0.0)` and `None` respectively.
 
 ## Whole-section decisions
 
@@ -48,7 +58,7 @@ An edit at the same station replaces its decision. A different station requires 
 
 ## Direct point control
 
-**Point scope.** `ax_place` and Rust `Target::Point` retain the material coordinates (a,t) and one world position (Keep) or offset from F(a,t) (Move). Both take an absolute target. Only that point is committed. A boundary change recomputes the provisional section from the current base and that decision. The response may use all three world axes inside the u interval. Both v endpoints stay on the base, even with free sides. The engine can revise this point or release it independently.
+**Point scope.** `ax_place` and Rust `Target::Point` retain the material coordinates (a,t) and one world position (Keep) or offset from F(a,t) (Move). Both take an absolute target. Only that point is committed. A boundary change recomputes the provisional section from the current base and that decision. The response may use all three world axes inside the u interval. On cut spans both v endpoints stay on the base, even with free sides. The engine can revise this point or release it independently.
 
 `keep-point HANDLE` holds an observation at its current position. `move-point HANDLE` retains its current offset. Either accepts an absolute X Y Z, optional LEFT RIGHT in u and an optional `from KIND ID`. A supplied position defaults to design with source 0. An omitted position defaults to a snapshot of the observed revision. Other origins are evidence, inference and assumption. The source is a design-local unsigned 64-bit reference. The record carries no external data or live link. A pick establishes approximate material coordinates once. `active` returns the exact retained reference at the current revision, including after reload. `info` and the proposal report scope, point value, origin and completion.
 
@@ -74,7 +84,7 @@ For `ax_through` Keep and Move apply to the **whole resulting section**. For `ax
 
 The first simultaneous evaluator retains up to two interior material points and one whole section at a distinct station. A new point adds a decision. A request at the exact same (u,v) replaces that decision. Independent targets and offsets are always resolved against the same base. Snapshotting an observation and revising a decision are explicit acts that depend on the accepted revision.
 
-- `ax_place_pair` and Rust `Session::propose_pair` propose two absolute placements together. Append `holding HANDLE` to a CLI point edit to keep a second, previously unretained observation from the same revision. The hold takes a snapshot with full cubic permission. Existing decisions already participate. One acceptance advances the revision once.
+- `ax_place_pair` and Rust `Session::propose_pair` propose two absolute placements together. Append `holding HANDLE` to a CLI point edit to keep a second, previously unretained observation from the same revision. The hold takes a snapshot with full-ring permission on periodic cylinders and full cubic permission on cut spans. Existing decisions already participate. One acceptance advances the revision once.
 - `info` numbers the points by (u,v). `active 1`, `active 2` and `active section` bind fresh handles. Numbers are current lookup positions and can change. Identity follows the material location. `release HANDLE` selects one decision. Unqualified release or lookup requires a single decision. Rust `Span::decisions` enumerates all decisions and `retained` reads the whole section alone.
 - A quintic tapers to zero at another station where that response would change a decision. On a shared station, local terms stop at the other point and full-width cubic terms use the [protected-point response](GEOMETRY.md#one-protected-point-and-one-controlled-point). A cubic with a second node closer than √DBL_EPSILON in v and nonzero residual returns AX_NUMERIC. Local terms do not require division by node separation.
 - `ax_influence` gives the effective support and peak magnitude of each contribution. `ax_affected` bounds changed responses before and after the proposal, including changes to neighbours and removed support. These are conservative extents in material coordinates. The sum of overlapping fields can have a different peak.
@@ -136,6 +146,8 @@ The accepted span is a value. An edit creates a proposal holding its source and 
 Report invalid input, stale reference, protected property, occupied station, numeric limitation and revision exhaustion separately. An unsupported combination implies nothing about the feasibility of the shape. A surface can be finite and still fold, intersect itself or have no enclosed volume. The engine makes no solid or manufacturing guarantee.
 
 ## What crosses a session boundary
+
+Version 9 records periodicity explicitly for cylinders. Versions 1–8 retain their cuts. Rebuild consumers of AxCylinder, AxTerm and AxProfile. Profile terms now expose knot and local response presence independently of their coordinates.
 
 Version 8 records the cylinder mode. A shared definition stores one framed arc and signed height. Independent pairs keep both definitions. Versions 1–7 always load as independent pairs. Rebuild consumers of AxSpan and AxContribution.
 

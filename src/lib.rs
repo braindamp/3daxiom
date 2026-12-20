@@ -78,6 +78,8 @@ pub struct Cylinder {
     /// Signed axial separation in millimetres, along the rim normal.
     pub height: f64,
     pub mode: CylinderMode,
+    /// Identify v=1 with v=0 on an explicitly closed full turn.
+    pub periodic: bool,
 }
 
 #[repr(C)]
@@ -85,6 +87,7 @@ pub struct Cylinder {
 struct RawCylinder {
     height: f64,
     mode: u32,
+    periodic: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,6 +211,9 @@ impl RawOrigin {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Completion {
     EqualInner,
+    /// A periodic quintic with permission around the whole ring.
+    Ring,
+    /// A reversed interval crosses the seam on a periodic cylinder.
     Local(Interval),
 }
 
@@ -223,6 +229,7 @@ impl From<Completion> for Response {
     fn from(completion: Completion) -> Self {
         match completion {
             Completion::EqualInner => Self { left: 0.0, right: 1.0, rule: 1 },
+            Completion::Ring => Self { left: 0.0, right: 1.0, rule: 4 },
             Completion::Local(Interval { left, right }) => Self { left, right, rule: 2 },
         }
     }
@@ -342,6 +349,8 @@ struct Term {
     delta: Point,
     knot: f64,
     value: Point,
+    has_knot: u32,
+    has_local: u32,
 }
 
 /// One point in a simultaneous proposal. Each position is an absolute target.
@@ -390,6 +399,7 @@ pub struct Profile {
     cubic: Curve,
     terms: [Term; 2],
     bends: [Bend; 4],
+    periodic: u32,
 }
 
 impl Profile {
@@ -399,9 +409,11 @@ impl Profile {
     }
 
     pub fn cubic(&self) -> Option<Curve> {
-        (self.bends[0].turns == 0.0 && self.terms.iter().all(|t| t.local.station == 0.0))
+        (self.bends[0].turns == 0.0 && self.terms.iter().all(|t| t.has_local == 0))
             .then_some(self.cubic)
     }
+
+    pub fn is_periodic(&self) -> bool { self.periodic != 0 }
 
     pub fn bends(&self) -> impl Iterator<Item = Bend> + '_ {
         self.bends.iter().copied().filter(|b| b.turns != 0.0)
@@ -492,7 +504,10 @@ impl Span {
             2 => CylinderMode::Required,
             _ => unreachable!("invalid native cylinder mode"),
         };
-        Some(Cylinder { rim: self.forms[0], height: self.cylinder.height, mode })
+        Some(Cylinder {
+            rim: self.forms[0], height: self.cylinder.height, mode,
+            periodic: self.cylinder.periodic != 0,
+        })
     }
 
     /// Boundary snapshots. Use cylinder() to preserve a shared definition.
@@ -518,6 +533,7 @@ impl Span {
             let interval = Interval { left: p.u.left, right: p.u.right };
             let completion = match p.response.rule {
                 1 => Completion::EqualInner,
+                4 => Completion::Ring,
                 2 => Completion::Local(Interval {
                     left: p.response.left,
                     right: p.response.right,
@@ -678,7 +694,10 @@ impl Contribution {
             }
             c.boundaries = 1;
             c.forms[0] = cylinder.rim;
-            c.cylinder = RawCylinder { height: cylinder.height, mode: cylinder.mode as u32 };
+            c.cylinder = RawCylinder {
+                height: cylinder.height, mode: cylinder.mode as u32,
+                periodic: cylinder.periodic as u32,
+            };
         } else if let Some((a, b)) = self.definitions {
             if self.boundaries.is_some() { return Err(Error::Invalid); }
             c.boundaries = 1;
@@ -999,11 +1018,13 @@ impl Session {
 
     /// Select a point with Some(v) or the whole section with None.
     pub fn release_at(&self, section: Section, v: Option<f64>) -> Result<Proposal, Error> {
-        if v == Some(0.0) {
-            return Err(Error::Invalid);
-        }
         // SAFETY: Success writes one independent proposal.
-        unsafe { output(|out| ffi::ax_release_at(&self.current, section, v.unwrap_or(0.0), out)) }
+        unsafe {
+            output(|out| match v {
+                Some(v) => ffi::ax_release_point(&self.current, section, v, out),
+                None => ffi::ax_release_section(&self.current, section, out),
+            })
+        }
     }
 
     /// Remove a sole decision. Multiple decisions require release_at().
@@ -1249,7 +1270,8 @@ mod ffi {
             out: *mut Proposal,
         ) -> c_int;
         pub fn ax_boundaries(span: *const Span, a: Curve, b: Curve, out: *mut Proposal) -> c_int;
-        pub fn ax_release_at(
+        pub fn ax_release_section(span: *const Span, section: Section, out: *mut Proposal) -> c_int;
+        pub fn ax_release_point(
             span: *const Span, section: Section, v: f64, out: *mut Proposal,
         ) -> c_int;
         pub fn ax_release(span: *const Span, out: *mut Proposal) -> c_int;

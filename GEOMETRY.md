@@ -153,7 +153,7 @@ For exact endpoint locks, share the defining value wherever possible. Distinguis
 
 ## Exact circular geometry and control
 
-**19 December 2026 · M1.5.** Source covers [independent arcs](SPEC.md#circular-boundaries) and [shared cylindrical bases](SPEC.md#shared-cylindrical-base). The [one-time radius fit](SPEC.md#one-time-radius-fit) is implemented. Periodic responses remain proposed. Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
+**19 December 2026 · M1.5.** Source covers [independent arcs](SPEC.md#circular-boundaries) and [shared cylindrical bases](SPEC.md#shared-cylindrical-base). The [one-time radius fit](SPEC.md#one-time-radius-fit) is implemented. Full-turn cylinders support [periodic editing](SPEC.md#periodic-cylinder-editing). Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
 
 An intelligence that recognises a circular edge should be able to change its radius, put one of its points on an image guide or ask for a different local shape. These requests can agree at the selected point and disagree everywhere else. Keep the choice of **what may change** attached to the observation. Offer the radius only where the definition exposes it and the author has granted that freedom.
 
@@ -217,4 +217,4 @@ Start with the existing interval domain. A full turn on a cut span has coinciden
 
 For a periodic point t and a distinct protected point s on the same station, take z = (v−s) mod 1 and a = (t−s) mod 1. Apply the [interval weight](#specify-the-freedom-once) to z with limits 0 and 1 and station a. The response is one at t and zero at s. Its first two derivatives agree across the cut at s. At the shared station the companion response is its complement. The combined displacement lies on the segment between the two residual vectors. This construction needs permission around the whole ring. Respect narrower grants by restricting the support.
 
-Before enabling periodic editing, separate the section selector from v = 0, replace zero-as-absent knot conventions and carry wrapped intervals through picks, proposals and persistence. Never infer periodic topology from endpoint coincidence alone.
+For a lone full-ring decision the evaluator chooses the antipode as the zero of the response. A narrower grant is lifted to an interval containing the canonical station. Evaluate each query on the corresponding turn. Explicit topology distinguishes a closed ring from a cut with coincident endpoints.

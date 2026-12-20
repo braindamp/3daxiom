@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char header[] = "3daxiom 8 mm";
+static const char header[] = "3daxiom 9 mm";
 static const char *const modes[] = {"none", "keep", "move", "guide"};
 
 static int write_curve(FILE *file, const char *label, const AxCurve *curve)
@@ -70,7 +70,8 @@ int ax_save(FILE *file, const AxSpan *span)
         fprintf(file, "cylinder %" PRIu32 "\n", span->cylinder.mode) < 0 ||
         !write_boundary(file, "a", span->a, span->forms[0])) return 0;
     if (span->cylinder.mode) {
-        if (fprintf(file, "height %.17g\n", span->cylinder.height) < 0) return 0;
+        if (fprintf(file, "height %.17g\nperiodic %" PRIu32 "\n",
+                    span->cylinder.height, span->cylinder.periodic) < 0) return 0;
     } else if (!write_boundary(file, "b", span->b, span->forms[1])) return 0;
     if (fprintf(file, "lock_sides %" PRIu32 "\nmode %s\n",
                 span->lock_sides, modes[span->mode]) < 0)
@@ -285,14 +286,15 @@ int ax_load(FILE *file, AxSpan *out)
     int legacy = !strcmp(line, "3daxiom 1 mm");
     int v2 = !strcmp(line, "3daxiom 2 mm");
     int v3 = !strcmp(line, "3daxiom 3 mm");
-    int v8 = !strcmp(line, header);
-    int tagged = v8 || !strcmp(line, "3daxiom 7 mm");
+    int v9 = !strcmp(line, header);
+    int cylinders = v9 || !strcmp(line, "3daxiom 8 mm");
+    int tagged = cylinders || !strcmp(line, "3daxiom 7 mm");
     int v6 = !strcmp(line, "3daxiom 6 mm");
     int v5 = !strcmp(line, "3daxiom 5 mm");
     if ((!legacy && !v2 && !v3 && !v5 && !v6 && !tagged && strcmp(line, "3daxiom 4 mm")) ||
         !read_number(file, "id ", &span.id) ||
         !read_number(file, "revision ", &span.revision)) return 0;
-    if (v8) {
+    if (cylinders) {
         uint64_t mode;
         if (!read_number(file, "cylinder ", &mode) || mode > AX_CYLINDER_REQUIRED) return 0;
         span.cylinder.mode = (uint32_t)mode;
@@ -300,6 +302,11 @@ int ax_load(FILE *file, AxSpan *out)
     if (!read_boundary(file, "a", tagged, &span.a, &span.forms[0])) return 0;
     if (span.cylinder.mode) {
         if (!read_values(file, "height ", &span.cylinder.height, NULL, NULL)) return 0;
+        if (v9) {
+            uint64_t periodic;
+            if (!read_number(file, "periodic ", &periodic) || periodic > 1) return 0;
+            span.cylinder.periodic = (uint32_t)periodic;
+        }
     } else if (!read_boundary(file, "b", tagged, &span.b, &span.forms[1])) return 0;
     if (!read_number(file, "lock_sides ", &lock) || lock > 1 ||
         !read_mode(file, "mode ", &span.mode) || span.mode > AX_MOVE)

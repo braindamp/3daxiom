@@ -17,6 +17,8 @@ static unsigned stations(const AxRegion *r, unsigned n, unsigned steps,
     for (unsigned i = 0; i < n; ++i) {
         double limits[] = {r[i].left, r[i].station, r[i].right};
         for (int k = 0; k < 3; ++k) {
+            if (limits[k] < 0) limits[k] += 1;
+            if (limits[k] > 1) limits[k] -= 1;
             unsigned j = 0;
             while (cuts[j] < limits[k]) ++j;
             if (cuts[j] == limits[k]) continue;
@@ -30,9 +32,14 @@ static unsigned stations(const AxRegion *r, unsigned n, unsigned steps,
         double a = cuts[i-1], b = cuts[i];
         double divisions = steps*(b-a);
         for (unsigned j = 0; j < n; ++j) {
-            if (a < r[j].left || b > r[j].right) continue;
-            double length = b <= r[j].station ? r[j].station-r[j].left
-                                              : r[j].right-r[j].station;
+            /* The grid stays in [0,1]. Translate the response onto this
+               side of the cut to keep the sampling density continuous. */
+            AxRegion g = r[j];
+            double shift = 0;
+            if (g.left < 0 && a >= g.left+1) shift = 1;
+            if (g.right > 1 && b <= g.right-1) shift = -1;
+            if (a < g.left+shift || b > g.right+shift) continue;
+            double length = b <= g.station+shift ? g.station-g.left : g.right-g.station;
             divisions = fmax(divisions, minimum*((b-a)/length));
         }
         unsigned parts = (unsigned)ceil(divisions);
@@ -69,11 +76,13 @@ int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
     double u[MAX_ROWS], v[MAX_ROWS];
     unsigned rows, cols;
     material_grid(span, steps, 0, u, v, &rows, &cols);
+    /* A periodic seam shares positions and keeps separate UVs at 0 and 1. */
+    unsigned width = cols - span->cylinder.periodic;
     for (unsigned i = 0; i < rows; ++i) {
         AxProfile profile;
         AxSection ref = {span->id, span->revision, u[i], span->state};
         if (ax_profile(span, ref, &profile) != AX_OK) return 0;
-        for (unsigned j = 0; j < cols; ++j) {
+        for (unsigned j = 0; j < width; ++j) {
             AxPoint p;
             if (ax_evaluate(&profile, v[j], &p) != AX_OK ||
                 !ax_finite(p) ||
@@ -88,9 +97,11 @@ int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file) {
     if (fputs("s 1\n", file) == EOF) return 0;
     for (unsigned i = 1; i < rows; ++i) {
         for (unsigned j = 1; j < cols; ++j) {
-            unsigned a = (i-1)*cols + j, b = a + cols, c = a+1, d = b+1;
+            unsigned a = (i-1)*width + j, b = a + width;
+            unsigned c = j == width ? a+1-width : a+1, d = c+width;
+            unsigned ta = (i-1)*cols + j, tb = ta+cols;
             if (fprintf(file, "f %u/%u %u/%u %u/%u\nf %u/%u %u/%u %u/%u\n",
-                        a,a,b,b,c,c, d,d,c,c,b,b) < 0) return 0;
+                        a,ta,b,tb,c,ta+1, d,tb+1,c,ta+1,b,tb) < 0) return 0;
         }
     }
     return !ferror(file);
@@ -108,7 +119,7 @@ typedef struct {
 
 struct AxView {
     Camera camera;
-    unsigned size, rows, cols;
+    unsigned size, rows, cols, periodic;
     double station, stroke;
     double point_u[AX_POINTS], point_v[AX_POINTS];
     Vertex *grid;
@@ -205,7 +216,8 @@ static int project(AxView *view, const AxSpan *span, double az, double el) {
         Vertex *v = view->grid+k;
         int stride = (int)view->cols;
         AxPoint du = ax_sub(v[i+1 < view->rows ? stride : 0].p, v[i ? -stride : 0].p);
-        AxPoint dv = ax_sub(v[j+1 < view->cols ? 1 : 0].p, v[j ? -1 : 0].p);
+        int wrap = view->periodic ? stride-2 : 0;
+        AxPoint dv = ax_sub(v[j+1 < view->cols ? 1 : -wrap].p, v[j ? -1 : wrap].p);
         v->rgb = light(du,dv);
     }
     for (unsigned k = 0; k < count; ++k) {
@@ -256,6 +268,7 @@ int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v) {
     if (!weights(&t, x+0.5, y+0.5, &b, &c)) return 0;
     *u = lerp(t.a->u, t.b->u, b);
     *v = lerp(t.a->v, t.c->v, c);
+    if (view->periodic && *v == 1) *v = 0;
     return 1;
 }
 
@@ -278,7 +291,9 @@ static AxPoint paint(const Triangle *t, double b, double c, double su, double sv
     double v = lerp(t->a->v, t->c->v, c);
     AxPoint ink = {14, 38, 53};
     for (int i = 0; i < AX_POINTS && view->point_u[i]; ++i) {
-        double radius = hypot((u-view->point_u[i])*su, (v-view->point_v[i])*sv);
+        double dv = fabs(v-view->point_v[i]);
+        if (view->periodic) dv = fmin(dv, 1-dv);
+        double radius = hypot((u-view->point_u[i])*su, dv*sv);
         if (radius < 5) return radius < 4 ? (AxPoint){255, 171, 49} : ink;
     }
     double d = fabs(u-view->station);
@@ -288,7 +303,7 @@ static AxPoint paint(const Triangle *t, double b, double c, double su, double sv
                            ax_add(ax_mul(t->b->rgb,b), ax_mul(t->c->rgb,c)));
     double edge_u = fmin(u,1-u), edge_v = fmin(v,1-v);
     if ((edge_u < 0.025 && edge_u*su < 1.3) ||
-        (edge_v < 0.025 && edge_v*sv < 1.3))
+        (!view->periodic && edge_v < 0.025 && edge_v*sv < 1.3))
         return ax_mix(color,ink,0.84);
     return ax_mix(color,ink,0.28*grid_ink(u,su) + 0.17*grid_ink(v,sv));
 }
@@ -385,6 +400,7 @@ AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {
     AxView *view = calloc(1,sizeof(*view));
     if (!view) return NULL;
     view->size = size;
+    view->periodic = span->cylinder.periodic;
     view->stroke = fmax(0.85, size/800.0);
     view->station = span->mode == AX_NONE ? -1 : span->region.station;
     for (int i = 0; i < AX_POINTS && span->points[i].mode; ++i) {

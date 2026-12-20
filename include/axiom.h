@@ -22,7 +22,8 @@ typedef struct {
 /* With a cylinder, forms[0] is the only defining arc. The opposite
    rim is translated by height along its normal. Zero mode selects a pair. */
 enum { AX_INDEPENDENT, AX_CYLINDER_BASE, AX_CYLINDER_REQUIRED };
-typedef struct { double height; uint32_t mode; } AxCylinder;
+/* Explicit periodic full turns identify v=1 with v=0. Zero keeps the cut. */
+typedef struct { double height; uint32_t mode, periodic; } AxCylinder;
 /* Harmonic minus its endpoint chord. Positive frequency in turns.
    The sine vector includes orientation. Zero frequency means absent. */
 typedef struct { AxPoint cosine, sine; double turns; } AxBend;
@@ -37,10 +38,10 @@ typedef struct {
     uint32_t kind;
 } AxOrigin;
 
-enum { AX_EQUAL_INNER = 1, AX_LOCAL, AX_CARDINAL };
+enum { AX_EQUAL_INNER = 1, AX_LOCAL, AX_CARDINAL, AX_RING };
 enum { AX_POINTS = 2 }; /* first simultaneous evaluator */
 typedef struct {
-    double left, right; /* permitted v interval, full [0,1] for equal-inner */
+    double left, right; /* [0,1] for equal-inner or ring. Local left>right wraps on a ring. */
     uint32_t rule;
 } AxResponse;
 typedef struct {
@@ -122,18 +123,20 @@ int ax_restore(AxSpan *definition);
 int ax_is_preview(const AxSpan *span);
 int ax_validate(const AxSpan *span);
 int ax_observe(const AxSpan *span, double u, AxSection *out);
-/* A derived section snapshot. Add weight(local,v)*delta to cubic when
-   local.station is nonzero. The binding at knot shares the defining value. */
+/* A local interval may extend through the cut in unwrapped coordinates.
+   Presence is independent of the coordinate, including at the seam. */
 typedef struct {
     AxRegion local;
     AxPoint delta;
     double knot;
     AxPoint value;
+    uint32_t has_knot, has_local;
 } AxTerm;
 typedef struct {
     AxCurve cubic;
     AxTerm terms[AX_POINTS];
     AxBend bends[AX_BENDS]; /* add each nonzero chord-relative harmonic */
+    uint32_t periodic;
 } AxProfile;
 
 typedef struct {
@@ -214,7 +217,10 @@ int ax_complete_at(const AxSpan *span, AxSection section, double v,
 int ax_through(const AxSpan *span, AxSection section, uint32_t mode,
                double v, AxPoint target, double left, double right, AxProposal *out);
 int ax_boundaries(const AxSpan *span, AxCurve a, AxCurve b, AxProposal *out);
-/* v = 0 selects the whole section. Bare release requires one decision. */
+int ax_release_point(const AxSpan *span, AxSection section, double v, AxProposal *out);
+int ax_release_section(const AxSpan *span, AxSection section, AxProposal *out);
+/* Compatibility selector. Zero denotes the section only on cut spans.
+   Bare release requires one decision. */
 int ax_release_at(const AxSpan *span, AxSection section, double v, AxProposal *out);
 int ax_release(const AxSpan *span, AxProposal *out);
 /* Conservative material bounds of changing responses, including removal.
