@@ -24,7 +24,7 @@ static AxPoint rotate(AxPose pose, AxPoint v) {
     return ax_add(ax_add(ax_mul(pose.x,v.x), ax_mul(pose.y,v.y)), ax_mul(pose.z,v.z));
 }
 
-static AxPoint world(AxPose pose, AxPoint p) {
+AxPoint ax_pose_point(AxPose pose, AxPoint p) {
     return ax_add(rotate(pose,p), pose.translation);
 }
 
@@ -170,11 +170,22 @@ int ax_design_occurrence(AxScene scene, size_t index, AxOccurrence *out, uint32_
 
 /* The exception changes the defining input before any residual, frozen
    displacement or projection condition is evaluated. Scratch never escapes. */
+static void local_shape(const AxSpan *s, const AxOccurrence *o, AxSpan *out) {
+    *out = *s;
+    if (o->has_radius) out->forms[0].radius = o->radius;
+}
+
 static const AxSpan *effective(const AxSpan *s, const AxOccurrence *o, AxSpan *scratch) {
     if (!o->has_radius) return s;
-    *scratch = *s;
-    scratch->forms[0].radius = o->radius;
+    local_shape(s,o,scratch);
     return scratch;
+}
+
+int ax_scene_part(AxScene scene, size_t index, AxOccurrence *part, AxSpan *local) {
+    int status = ax_design_occurrence(scene,index,part,NULL);
+    if (status != AX_OK) return status;
+    local_shape(definition(scene,part->definition),part,local);
+    return AX_OK;
 }
 
 static int check_occurrence(const AxSpan *s, const AxOccurrence *o) {
@@ -227,6 +238,15 @@ static int resolve(AxScene scene, AxLocation at, const AxOccurrence **o, const A
     return AX_OK;
 }
 
+int ax_occurrence_at(AxScene scene, AxLocation at, AxOccurrence *out) {
+    if (!out) return AX_INVALID;
+    const AxOccurrence *o;
+    const AxSpan *s;
+    int status = resolve(scene,at,&o,&s);
+    if (status == AX_OK) *out = *o;
+    return status;
+}
+
 int ax_world_point(AxScene scene, AxLocation at, AxPoint *out) {
     if (!out) return AX_INVALID;
     const AxOccurrence *o;
@@ -237,7 +257,7 @@ int ax_world_point(AxScene scene, AxLocation at, AxPoint *out) {
     AxPoint p;
     status = ax_point(effective(s,o,&scratch),at.u,at.v,&p);
     if (status != AX_OK) return status;
-    p = world(o->pose,p);
+    p = ax_pose_point(o->pose,p);
     if (!ax_finite(p)) return AX_NUMERIC;
     *out = p;
     return AX_OK;
@@ -269,7 +289,7 @@ int ax_family_points(AxScene scene, AxLocation at, AxPlacedPoint *out,
             status = ax_point(effective(s,&o,&scratch),at.u,at.v,&local);
             if (status != AX_OK) return status;
         }
-        AxPoint p = world(o.pose,local);
+        AxPoint p = ax_pose_point(o.pose,local);
         if (!ax_finite(p)) return AX_NUMERIC;
         at.occurrence = o.id;
         out[n++] = (AxPlacedPoint){at,p};
@@ -292,7 +312,7 @@ int ax_world_differential(AxScene scene, AxLocation at, AxDifferential *out) {
     AxDifferential p;
     status = ax_differential(effective(s,o,&scratch),section(s,at.u),at.v,&p);
     if (status != AX_OK) return status;
-    p.position = world(o->pose,p.position);
+    p.position = ax_pose_point(o->pose,p.position);
     p.du = rotate(o->pose,p.du);
     p.dv = rotate(o->pose,p.dv);
     if (!ax_finite(p.position) || !ax_finite(p.du) || !ax_finite(p.dv)) return AX_NUMERIC;

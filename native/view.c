@@ -1,4 +1,5 @@
 #include "view.h"
+#include "design.h"
 #include "vector.h"
 #include <float.h>
 #include <stdlib.h>
@@ -118,14 +119,30 @@ typedef struct {
     double u, v;
 } Vertex;
 
-struct AxView {
-    Camera camera;
-    AxSection source;
-    unsigned size, rows, cols, periodic;
-    double station, stroke;
+typedef struct {
+    uint64_t occurrence, definition;
+    double radius;
+    AxPose pose;
+    Camera camera; /* the common inspection camera in this local frame */
+    unsigned rows, cols, periodic;
+    double station;
     double point_u[AX_POINTS], point_v[AX_POINTS];
     Vertex *grid;
-    int *visible;
+} Part;
+
+typedef struct {
+    const Part *part;
+    int face;
+} Hit;
+
+struct AxView {
+    AxSection source; /* standalone span */
+    uint64_t scene_state;
+    unsigned size;
+    double stroke;
+    size_t count;
+    Part *parts;
+    Hit *visible;
     unsigned char *scanlines;
 };
 
@@ -150,8 +167,7 @@ static AxPoint camera_vector(const Camera *cam, AxPoint vector) {
     return (AxPoint){dot(p,cam->right), dot(p,cam->up), dot(p,cam->eye)};
 }
 
-static AxPoint screen_point(const AxView *view, AxPoint p) {
-    const Camera *cam = &view->camera;
+static AxPoint screen_point(const AxView *view, const Camera *cam, AxPoint p) {
     p.x = 0.5*view->size + (p.x-cam->cx)*cam->scale;
     p.y = 0.5*view->size - (p.y-cam->cy)*cam->scale;
     return p;
@@ -175,84 +191,137 @@ static AxPoint light(AxPoint du, AxPoint dv) {
                      71 + 135*diffuse + 43*shine};
 }
 
-static int project(AxView *view, const AxSpan *span, double az, double el) {
-    const double radians = 0.017453292519943295;
-    az = fmod(az, 360) * radians;
-    el = fmod(el, 360) * radians;
-    Camera *cam = &view->camera;
-    if (ax_point(span, 0, 0, &cam->origin) != AX_OK) return 0;
-    cam->right = (AxPoint){-sin(az), cos(az), 0};
-    cam->eye = (AxPoint){cos(el)*cos(az), cos(el)*sin(az), sin(el)};
-    cam->up = cross(cam->eye, cam->right);
-
+/* Sample each effective shape in its own coordinates. Equal radii can
+   reuse the same samples even when their future ownership differs. */
+static int sample_part(AxView *view, Part *part, const AxSpan *span) {
+    part->definition = span->id;
+    part->radius = span->cylinder.mode ? span->forms[0].radius : 0;
+    part->periodic = span->cylinder.periodic;
+    part->station = span->mode == AX_NONE ? -1 : span->region.station;
+    for (int i = 0; i < AX_POINTS && span->points[i].mode; ++i) {
+        part->point_u[i] = span->points[i].u.station;
+        part->point_v[i] = span->points[i].v;
+    }
+    for (const Part *other = view->parts; other < part; ++other) {
+        if (other->definition != part->definition || other->radius != part->radius) continue;
+        part->rows = other->rows;
+        part->cols = other->cols;
+        size_t bytes = part->rows * part->cols * sizeof(Vertex);
+        part->grid = malloc(bytes);
+        if (!part->grid) return 0;
+        memcpy(part->grid,other->grid,bytes);
+        return 1;
+    }
     unsigned steps = 64 + view->size/16;
-    double u[MAX_ROWS], along[MAX_ROWS];
-    material_grid(span, steps, steps/2, u, along, &view->rows, &view->cols);
-    unsigned count = view->rows * view->cols;
-    view->grid = malloc(count * sizeof(Vertex));
-    if (!view->grid) return 0;
-
-    /* Rebase before applying the camera. A common length unit protects
-       the dot products and preserves the aspect ratio and normal field. */
-    AxProfile profile;
-    for (unsigned k = 0; k < count; ++k) {
-        Vertex *v = view->grid+k;
-        v->u = u[k/view->cols];
-        v->v = along[k%view->cols];
-        if (k%view->cols == 0) {
-            AxSection ref = {span->id, span->revision, v->u, span->state};
-            if (ax_profile(span, ref, &profile) != AX_OK) return 0;
+    double u[MAX_ROWS], v[MAX_ROWS];
+    material_grid(span, steps, steps/2, u, v, &part->rows, &part->cols);
+    part->grid = malloc(part->rows * part->cols * sizeof(Vertex));
+    if (!part->grid) return 0;
+    for (unsigned i = 0; i < part->rows; ++i) {
+        AxSection ref = {span->id, span->revision, u[i], span->state};
+        AxProfile profile;
+        if (ax_profile(span,ref,&profile) != AX_OK) return 0;
+        for (unsigned j = 0; j < part->cols; ++j) {
+            Vertex *vertex = &part->grid[i*part->cols+j];
+            vertex->u = u[i];
+            vertex->v = v[j];
+            if (ax_evaluate(&profile,v[j],&vertex->p) != AX_OK) return 0;
         }
-        AxPoint p;
-        if (ax_evaluate(&profile, v->v, &p) != AX_OK) return 0;
-        v->p = ax_sub(p, cam->origin);
-        if (!ax_finite(v->p)) return 0;
-        cam->unit = fmax(cam->unit, max_abs(v->p));
     }
-    if (cam->unit == 0) return 0;
-    double xmin = 0, xmax = 0, ymin = 0, ymax = 0;
+    return 1;
+}
+
+static AxPoint inverse_rotate(AxPose pose, AxPoint p) {
+    return (AxPoint){dot(p,pose.x),dot(p,pose.y),dot(p,pose.z)};
+}
+
+static void shade(const AxView *view, Part *part) {
+    unsigned count = part->rows * part->cols;
     for (unsigned k = 0; k < count; ++k) {
-        AxPoint q = camera_vector(cam, view->grid[k].p);
-        view->grid[k].p = q;
-        xmin = fmin(xmin,q.x);
-        xmax = fmax(xmax,q.x);
-        ymin = fmin(ymin,q.y);
-        ymax = fmax(ymax,q.y);
-    }
-    double extent = fmax(xmax-xmin, ymax-ymin);
-    if (extent < 1e-12) return 0;
-    cam->cx = (xmin+xmax)/2;
-    cam->cy = (ymin+ymax)/2;
-    cam->scale = 0.86 * view->size / extent;
-    for (unsigned k = 0; k < count; ++k) {
-        unsigned i = k/view->cols, j = k%view->cols;
-        Vertex *v = view->grid+k;
-        int stride = (int)view->cols;
-        AxPoint du = ax_sub(v[i+1 < view->rows ? stride : 0].p, v[i ? -stride : 0].p);
-        int wrap = view->periodic ? stride-2 : 0;
-        AxPoint dv = ax_sub(v[j+1 < view->cols ? 1 : -wrap].p, v[j ? -1 : wrap].p);
+        unsigned i = k/part->cols, j = k%part->cols;
+        Vertex *v = part->grid+k;
+        int stride = (int)part->cols;
+        AxPoint du = ax_sub(v[i+1 < part->rows ? stride : 0].p, v[i ? -stride : 0].p);
+        int wrap = part->periodic ? stride-2 : 0;
+        AxPoint dv = ax_sub(v[j+1 < part->cols ? 1 : -wrap].p, v[j ? -1 : wrap].p);
         v->rgb = light(du,dv);
     }
     for (unsigned k = 0; k < count; ++k) {
-        AxPoint *p = &view->grid[k].p;
-        *p = screen_point(view, *p);
+        AxPoint *p = &part->grid[k].p;
+        *p = screen_point(view,&part->camera,*p);
+    }
+}
+
+static int project(AxView *view, double az, double el) {
+    const double radians = 0.017453292519943295;
+    az = fmod(az, 360) * radians;
+    el = fmod(el, 360) * radians;
+    AxPoint right = {-sin(az), cos(az), 0};
+    AxPoint eye = {cos(el)*cos(az), cos(el)*sin(az), sin(el)};
+    AxPoint up = cross(eye,right);
+    const Part *first = view->parts;
+    AxPoint anchor = first->grid[0].p;
+    AxPose base = first->pose;
+    base.translation = (AxPoint){0};
+    AxPoint offset = ax_pose_point(base,anchor);
+    double unit = 0;
+    /* R^T maps the shared camera into each definition. Rebase before
+       projection and use one unit, including for depth and pick refinement. */
+    for (size_t n = 0; n < view->count; ++n) {
+        Part *part = view->parts+n;
+        AxPose pose = part->pose;
+        Camera *cam = &part->camera;
+        AxPoint delta = ax_sub(first->pose.translation,pose.translation);
+        cam->origin = n ? inverse_rotate(pose,ax_add(offset,delta)) : anchor;
+        cam->right = inverse_rotate(pose,right);
+        cam->eye = inverse_rotate(pose,eye);
+        cam->up = inverse_rotate(pose,up);
+        for (unsigned k = 0; k < part->rows*part->cols; ++k) {
+            AxPoint *p = &part->grid[k].p;
+            *p = ax_sub(*p,cam->origin);
+            if (!ax_finite(*p)) return 0;
+            unit = fmax(unit,max_abs(*p));
+        }
+    }
+    if (!unit) return 0;
+    double xmin = 0, xmax = 0, ymin = 0, ymax = 0;
+    for (size_t n = 0; n < view->count; ++n) {
+        Part *part = view->parts+n;
+        part->camera.unit = unit;
+        for (unsigned k = 0; k < part->rows*part->cols; ++k) {
+            AxPoint q = camera_vector(&part->camera,part->grid[k].p);
+            part->grid[k].p = q;
+            xmin = fmin(xmin,q.x);
+            xmax = fmax(xmax,q.x);
+            ymin = fmin(ymin,q.y);
+            ymax = fmax(ymax,q.y);
+        }
+    }
+    double extent = fmax(xmax-xmin, ymax-ymin);
+    if (extent < 1e-12) return 0;
+    for (size_t n = 0; n < view->count; ++n) {
+        Part *part = view->parts+n;
+        part->camera.cx = (xmin+xmax)/2;
+        part->camera.cy = (ymin+ymax)/2;
+        part->camera.scale = 0.86 * view->size / extent;
+        shade(view,part);
     }
     return 1;
 }
 
 /* Each triangle has one vertex a whose two edges follow the material axes.
-   Its signed one-based index records which way those edges run. This makes
-   a hit four bytes per pixel, retaining double precision even in tiny edits. */
+   The hit records the placed part and the signed one-based vertex index.
+   Its sign records which way the material edges run. */
 typedef struct {
     const Vertex *a, *b, *c;
     AxPoint ab, ac;
     double det;
 } Triangle;
 
-static Triangle triangle(const AxView *view, int face) {
+static Triangle triangle(const Part *part, int face) {
     int step = face > 0 ? 1 : -1;
-    const Vertex *a = view->grid + (abs(face)-1);
-    const Vertex *b = a + step*(int)view->cols;
+    const Vertex *a = part->grid + (abs(face)-1);
+    const Vertex *b = a + step*(int)part->cols;
     const Vertex *c = a + step;
     AxPoint ab = ax_sub(b->p,a->p), ac = ax_sub(c->p,a->p);
     return (Triangle){a, b, c, ab, ac, ab.x*ac.y - ab.y*ac.x};
@@ -271,28 +340,32 @@ static double lerp(double x, double y, double f) {
     return x + f*(y-x);
 }
 
-static int seed_hit(const AxView *view, unsigned x, unsigned y,
+static const Hit *hit_at(const AxView *view, unsigned x, unsigned y) {
+    if (!view || x >= view->size || y >= view->size) return NULL;
+    const Hit *hit = &view->visible[y*view->size+x];
+    return hit->face ? hit : NULL;
+}
+
+static int seed_hit(const Hit *hit, unsigned x, unsigned y,
                     Triangle *t, double *u, double *v) {
-    if (!view || !u || !v || x >= view->size || y >= view->size) return 0;
-    int face = view->visible[y*view->size + x];
-    if (!face) return 0;
-    *t = triangle(view,face);
+    *t = triangle(hit->part,hit->face);
     double b, c;
     if (!weights(t, x+0.5, y+0.5, &b, &c)) return 0;
     *u = lerp(t->a->u, t->b->u, b);
     *v = lerp(t->a->v, t->c->v, c);
-    if (view->periodic && *v == 1) *v = 0;
+    if (hit->part->periodic && *v == 1) *v = 0;
     return 1;
 }
 
 int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v) {
+    const Hit *hit = hit_at(view,x,y);
     Triangle t;
-    return seed_hit(view,x,y,&t,u,v);
+    return hit && !view->scene_state && u && v && seed_hit(hit,x,y,&t,u,v);
 }
 
-static AxPoint screen_error(const AxView *view, AxPoint position, unsigned x, unsigned y) {
-    const Camera *cam = &view->camera;
-    AxPoint q = screen_point(view, camera_vector(cam, ax_sub(position,cam->origin)));
+static AxPoint screen_error(const AxView *view, const Camera *cam, AxPoint position,
+                            unsigned x, unsigned y) {
+    AxPoint q = screen_point(view,cam,camera_vector(cam,ax_sub(position,cam->origin)));
     return (AxPoint){x+0.5-q.x, y+0.5-q.y, 0};
 }
 
@@ -313,22 +386,20 @@ static int pick_step(const Camera *cam, const AxDifferential *surface, double de
     return isfinite(*du) && isfinite(*dv);
 }
 
-int ax_pick_surface(const AxView *view, const AxSpan *span,
-                    unsigned x, unsigned y, AxPick *out) {
-    if (!view || !span || !out) return 0;
-    AxSection ref = view->source;
-    if (span->id != ref.id || span->revision != ref.revision || span->state != ref.state)
-        return 0;
+static int refine(const AxView *view, const Hit *hit, const AxSpan *span,
+                  unsigned x, unsigned y, AxPick *out) {
+    const Camera *cam = &hit->part->camera;
+    AxSection ref = {span->id,span->revision,0,span->state};
     Triangle t;
     double u, v;
-    if (!seed_hit(view,x,y,&t,&u,&v)) return 0;
+    if (!seed_hit(hit,x,y,&t,&u,&v)) return 0;
     ref.u = u;
     AxPick seed = {.section=ref, .v=v, .seed_u=u, .seed_v=v};
     AxDifferential surface;
     int regular = ax_differential(span,ref,v,&surface) == AX_OK;
     if (regular) seed.position = surface.position;
     else if (ax_point(span,u,v,&seed.position) != AX_OK) return 0;
-    AxPoint error = screen_error(view,seed.position,x,y);
+    AxPoint error = screen_error(view,cam,seed.position,x,y);
     seed.gap_px = seed.seed_gap_px = hypot(error.x,error.y);
     if (!isfinite(seed.gap_px)) return 0;
     *out = seed;
@@ -340,7 +411,7 @@ int ax_pick_surface(const AxView *view, const AxSpan *span,
     double gap = seed.gap_px, along = v;
     for (int iteration = 0; ; ++iteration) {
         double du, dv;
-        if (!pick_step(&view->camera,&surface,t.det,error,&du,&dv)) break;
+        if (!pick_step(cam,&surface,t.det,error,&du,&dv)) break;
         if (gap <= 1e-6) {
             out->section = ref;
             out->v = v;
@@ -355,13 +426,13 @@ int ax_pick_surface(const AxView *view, const AxSpan *span,
             double a = ref.u+step*du, b = along+step*dv;
             if (a < 0 || a > 1 || fabs(a-seed.seed_u) > width ||
                 fabs(b-seed.seed_v) > height) continue;
-            double material = view->periodic ? b-floor(b) : b;
+            double material = hit->part->periodic ? b-floor(b) : b;
             if (material < 0 || material > 1) continue;
             AxSection candidate = ref;
             candidate.u = a;
             AxDifferential trial;
             if (ax_differential(span,candidate,material,&trial) != AX_OK) continue;
-            AxPoint e = screen_error(view,trial.position,x,y);
+            AxPoint e = screen_error(view,cam,trial.position,x,y);
             double next = hypot(e.x,e.y);
             if (!(next < gap)) continue;
             ref = candidate;
@@ -375,6 +446,36 @@ int ax_pick_surface(const AxView *view, const AxSpan *span,
         }
         if (!improved) break;
     }
+    return 1;
+}
+
+int ax_pick_surface(const AxView *view, const AxSpan *span,
+                    unsigned x, unsigned y, AxPick *out) {
+    const Hit *hit = hit_at(view,x,y);
+    if (!hit || view->scene_state || !span || !out) return 0;
+    AxSection ref = view->source;
+    if (span->id != ref.id || span->revision != ref.revision || span->state != ref.state)
+        return 0;
+    return refine(view,hit,span,x,y,out);
+}
+
+int ax_pick_scene(const AxView *view, AxScene scene,
+                  unsigned x, unsigned y, AxScenePick *out) {
+    const Hit *hit = hit_at(view,x,y);
+    AxDesignInfo info;
+    if (!hit || !out || ax_design_info(scene,&info) != AX_OK ||
+        info.state != view->scene_state) return 0;
+    size_t index = (size_t)(hit->part - view->parts);
+    AxOccurrence part;
+    AxSpan local;
+    AxPick pick;
+    if (ax_scene_part(scene,index,&part,&local) != AX_OK ||
+        !refine(view,hit,&local,x,y,&pick)) return 0;
+    AxPoint position = ax_pose_point(part.pose,pick.position);
+    if (!ax_finite(position)) return 0;
+    AxLocation at = {info.state,hit->part->occurrence,hit->part->definition,pick.section.u,pick.v};
+    *out = (AxScenePick){at,position,pick.seed_u,pick.seed_v,
+                         pick.seed_gap_px,pick.gap_px,pick.refined};
     return 1;
 }
 
@@ -392,24 +493,24 @@ static double grid_ink(double u, double scale) {
 }
 
 static AxPoint paint(const Triangle *t, double b, double c, double su, double sv,
-                     const AxView *view) {
+                     const Part *part) {
     double u = lerp(t->a->u, t->b->u, b);
     double v = lerp(t->a->v, t->c->v, c);
     AxPoint ink = {14, 38, 53};
-    for (int i = 0; i < AX_POINTS && view->point_u[i]; ++i) {
-        double dv = fabs(v-view->point_v[i]);
-        if (view->periodic) dv = fmin(dv, 1-dv);
-        double radius = hypot((u-view->point_u[i])*su, dv*sv);
+    for (int i = 0; i < AX_POINTS && part->point_u[i]; ++i) {
+        double dv = fabs(v-part->point_v[i]);
+        if (part->periodic) dv = fmin(dv, 1-dv);
+        double radius = hypot((u-part->point_u[i])*su, dv*sv);
         if (radius < 5) return radius < 4 ? (AxPoint){255, 171, 49} : ink;
     }
-    double d = fabs(u-view->station);
+    double d = fabs(u-part->station);
     if (d < 0.025 && d*su < 2.2)
         return d*su < 1.4 ? (AxPoint){255, 171, 49} : ink;
     AxPoint color = ax_add(ax_mul(t->a->rgb, 1-b-c),
                            ax_add(ax_mul(t->b->rgb,b), ax_mul(t->c->rgb,c)));
     double edge_u = fmin(u,1-u), edge_v = fmin(v,1-v);
     if ((edge_u < 0.025 && edge_u*su < 1.3) ||
-        (!view->periodic && edge_v < 0.025 && edge_v*sv < 1.3))
+        (!part->periodic && edge_v < 0.025 && edge_v*sv < 1.3))
         return ax_mix(color,ink,0.84);
     return ax_mix(color,ink,0.28*grid_ink(u,su) + 0.17*grid_ink(v,sv));
 }
@@ -424,11 +525,12 @@ static unsigned char channel(double x) {
     return (unsigned char)(x < 0 ? 0 : x > 255 ? 255 : x+0.5);
 }
 
-static void raster(AxView *view, Sample *band, unsigned first, unsigned end, int face) {
+static void raster(AxView *view, const Part *part, Sample *band,
+                   unsigned first, unsigned end, int face) {
     /* Rotated pattern. Only the centre sample can confer a material hit. */
     static const double dx[SAMPLES] = {0.5, 0.7, 0.3, 0.9, 0.1};
     static const double dy[SAMPLES] = {0.5, 0.9, 0.1, 0.3, 0.7};
-    Triangle t = triangle(view,face);
+    Triangle t = triangle(part,face);
     if (fabs(t.det) < 1e-8) return;
     AxPoint a = t.a->p, b = t.b->p, c = t.c->p;
     /* Auto-framing puts all projected vertices strictly inside the image. */
@@ -450,8 +552,8 @@ static void raster(AxView *view, Sample *band, unsigned first, unsigned end, int
                 double z = a.z + wb*t.ab.z + wc*t.ac.z;
                 if (z <= pixel[s].depth) continue;
                 pixel[s].depth = z;
-                if (s == 0) view->visible[y*view->size+x] = face;
-                AxPoint rgb = paint(&t, wb,wc, su,sv, view);
+                if (s == 0) view->visible[y*view->size+x] = (Hit){part,face};
+                AxPoint rgb = paint(&t, wb,wc, su,sv, part);
                 pixel[s].rgb[0] = channel(rgb.x);
                 pixel[s].rgb[1] = channel(rgb.y);
                 pixel[s].rgb[2] = channel(rgb.z);
@@ -461,7 +563,7 @@ static void raster(AxView *view, Sample *band, unsigned first, unsigned end, int
 }
 
 static int draw(AxView *view) {
-    unsigned size = view->size, cols = view->cols;
+    unsigned size = view->size;
     Sample *band = malloc(BAND * size * SAMPLES * sizeof(Sample));
     if (!band) return 0;
     int covered = 0;
@@ -469,11 +571,16 @@ static int draw(AxView *view) {
         unsigned end = first + BAND < size ? first + BAND : size;
         for (unsigned i = 0; i < (end-first)*size*SAMPLES; ++i)
             band[i].depth = -INFINITY;
-        for (unsigned i = 0; i+1 < view->rows; ++i) {
-            for (unsigned j = 0; j+1 < cols; ++j) {
-                int a = (int)(i*cols+j+1);
-                raster(view,band,first,end,a);
-                raster(view,band,first,end,-(a+(int)cols+1));
+        /* All occurrences compete for the same centre and edge samples. */
+        for (size_t n = 0; n < view->count; ++n) {
+            const Part *part = view->parts+n;
+            unsigned cols = part->cols;
+            for (unsigned i = 0; i+1 < part->rows; ++i) {
+                for (unsigned j = 0; j+1 < cols; ++j) {
+                    int a = (int)(i*cols+j+1);
+                    raster(view,part,band,first,end,a);
+                    raster(view,part,band,first,end,-(a+(int)cols+1));
+                }
             }
         }
         for (unsigned y = first; y < end; ++y) {
@@ -484,7 +591,7 @@ static int draw(AxView *view) {
             unsigned paper[3] = {248-tone, 250-tone, 252-tone*2/3};
             for (unsigned x = 0; x < size; ++x) {
                 Sample *pixel = band + ((y-first)*size+x)*SAMPLES;
-                if (view->visible[y*size+x]) covered = 1;
+                if (view->visible[y*size+x].face) covered = 1;
                 for (unsigned k = 0; k < 3; ++k) {
                     unsigned sum = 0;
                     for (unsigned s = 0; s < SAMPLES; ++s)
@@ -500,32 +607,56 @@ static int draw(AxView *view) {
     return covered;
 }
 
-AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {
-    if (!span || size < 128 || size > 2048 || !isfinite(az) || !isfinite(el) ||
-        ax_validate(span) != AX_OK) return NULL;
-    AxView *view = calloc(1,sizeof(*view));
+static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double az, double el) {
+    if (size < 128 || size > 2048 || !isfinite(az) || !isfinite(el)) return NULL;
+    AxDesignInfo info = {.occurrences=1};
+    if (span) {
+        if (ax_validate(span) != AX_OK) return NULL;
+    } else if (ax_design_info(scene,&info) != AX_OK || !info.occurrences) return NULL;
+    AxView *view = calloc(1,sizeof *view);
     if (!view) return NULL;
     view->size = size;
-    view->source = (AxSection){span->id, span->revision, 0, span->state};
-    view->periodic = span->cylinder.periodic;
     view->stroke = fmax(0.85, size/800.0);
-    view->station = span->mode == AX_NONE ? -1 : span->region.station;
-    for (int i = 0; i < AX_POINTS && span->points[i].mode; ++i) {
-        view->point_u[i] = span->points[i].u.station;
-        view->point_v[i] = span->points[i].v;
-    }
-    view->visible = calloc(size*size, sizeof(*view->visible));
+    view->scene_state = info.state;
+    view->parts = calloc(info.occurrences,sizeof *view->parts);
+    view->visible = calloc(size*size,sizeof *view->visible);
     view->scanlines = malloc((1+3*size)*size);
-    if (!view->visible || !view->scanlines || !project(view,span,az,el) || !draw(view)) {
-        ax_free_view(view);
-        return NULL;
+    if (!view->parts || !view->visible || !view->scanlines) goto fail;
+    view->count = info.occurrences;
+    if (span) {
+        view->source = (AxSection){span->id,span->revision,0,span->state};
+        view->parts->pose = ax_identity_pose();
+        if (!sample_part(view,view->parts,span)) goto fail;
+    } else {
+        for (size_t i = 0; i < view->count; ++i) {
+            AxOccurrence o;
+            AxSpan local;
+            if (ax_scene_part(scene,i,&o,&local) != AX_OK) goto fail;
+            Part *part = view->parts+i;
+            part->pose = o.pose;
+            part->occurrence = o.id;
+            if (!sample_part(view,part,&local)) goto fail;
+        }
     }
+    if (!project(view,az,el) || !draw(view)) goto fail;
     return view;
+fail:
+    ax_free_view(view);
+    return NULL;
+}
+
+AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {
+    return span ? render(span,(AxScene){0},size,az,el) : NULL;
+}
+
+AxView *ax_render_scene(AxScene scene, unsigned size, double az, double el) {
+    return render(NULL,scene,size,az,el);
 }
 
 void ax_free_view(AxView *view) {
     if (!view) return;
-    free(view->grid);
+    for (size_t i = 0; i < view->count; ++i) free(view->parts[i].grid);
+    free(view->parts);
     free(view->scanlines);
     free(view->visible);
     free(view);

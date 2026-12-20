@@ -1,7 +1,7 @@
 #ifndef AX_VIEW_H
 #define AX_VIEW_H
 
-#include "axiom.h"
+#include "axiom_design.h"
 #include <stdio.h>
 
 typedef struct AxView AxView;
@@ -12,9 +12,13 @@ typedef struct AxView AxView;
    pixel centres. The caller tracks the originating span and revision. */
 AxView *ax_render(const AxSpan *span, unsigned size, double azimuth_deg,
                   double elevation_deg);
+/* One orthographic frame over all placed occurrences. The snapshot
+   owns its grids and does not borrow the design or a pending edit. */
+AxView *ax_render_scene(AxScene scene, unsigned size, double azimuth_deg,
+                        double elevation_deg);
 void ax_free_view(AxView *view);
 
-/* Top-left origin, zero-based x right and y down. Returns the frontmost
+/* Single-span views only. Top-left origin, zero-based x right and y down. Returns the frontmost
    tessellated material coordinates at the pixel centre, an approximation
    on curved spans. Returns 0 on background or error, leaving outputs alone. */
 int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v);
@@ -32,6 +36,17 @@ typedef struct {
 } AxPick;
 int ax_pick_surface(const AxView *view, const AxSpan *span,
                     unsigned x, unsigned y, AxPick *out);
+
+/* Pick against the exact rendered design or preview. Position is in
+   world mm. Only an accepted location can initiate a design edit. */
+typedef struct {
+    AxLocation location;
+    AxPoint position;
+    double seed_u, seed_v, seed_gap_px, gap_px;
+    int refined;
+} AxScenePick;
+int ax_pick_scene(const AxView *view, AxScene scene,
+                  unsigned x, unsigned y, AxScenePick *out);
 
 /* Writers return 1 on success. Caller owns, flushes and closes the stream.
    Open PNG in binary mode. The comparison SVG uses one fixed camera,

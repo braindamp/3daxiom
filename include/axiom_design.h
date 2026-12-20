@@ -49,6 +49,8 @@ int ax_design_occurrence(AxScene scene, size_t index, AxOccurrence *out,
 /* Read the shared definition, including any pending shared edit. */
 int ax_design_definition(AxScene scene, uint64_t id, AxSpan *out);
 int ax_locate(AxScene scene, uint64_t occurrence, double u, double v, AxLocation *out);
+/* Resolve the selected placement and its local decisions directly. */
+int ax_occurrence_at(AxScene scene, AxLocation at, AxOccurrence *out);
 int ax_world_point(AxScene scene, AxLocation at, AxPoint *out);
 /* The same material address on every occurrence of this definition,
    in occurrence order. The scene occurrence count is sufficient capacity.

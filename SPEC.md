@@ -173,6 +173,35 @@ The evaluator applies a local radius before computing retained responses in the 
 
 Only `ax_design_accept` changes the design. It advances the revision once and expires previous locations and sibling proposals. Release every proposal with `ax_edit_free`, including after acceptance. Release the design with `ax_design_free`.
 
+## Select in context
+
+A design view shows all placed occurrences in one orthographic frame. The closest triangle covering the pixel centre identifies the occurrence. The viewer transforms the camera into that part’s frame and applies the [continuous pick solver](#continuous-picks-and-normals) to its effective shape. Occurrences of one definition with the same effective radius reuse local samples even when their radius ownership differs. Visibility remains sampled.
+
+The [C viewer](native/view.h) exposes `ax_render_scene` and `ax_pick_scene`. Supply the exact accepted or preview scene used to render the view. A successful pick returns an `AxLocation`, world position, seed coordinates, both screen gaps and refinement status. Pass the location directly to `ax_occurrence_at`, `ax_world_normal` or an edit on the accepted design. Write the snapshot with `ax_write_png` and release it with `ax_free_view`. Link viewer clients with `-lm -lz`.
+
+### Design commands
+
+The CLI keeps a design alongside the standalone span. Each addition or edit proposes one change. Use `design accept` or `design discard` before proposing another. A proposal reports changed occurrences and any local exceptions masking a shared radius edit.
+
+| Command | Meaning |
+|---|---|
+| `design new ID` or `design load FILE` | Start an empty design or restore an accepted one. |
+| `design add OCC [X Y Z]` | Bring the current accepted span into the design as a new definition and place its first occurrence. Later standalone changes stay separate. |
+| `design import OCC FILE [X Y Z]` | Bring in an accepted span from a standalone file. |
+| `design reuse OCC DEF [X Y Z]` | Place another occurrence of an existing definition. Initial placement uses identity rotation and defaults to zero translation. |
+| `design info` or `design inspect info` | Read placements, shared dimensions and local decisions in the accepted design or preview. |
+| `design view FILE.png [SIZE AZ EL]` or `design preview FILE.png [SIZE AZ EL]` | Render the accepted design or pending edit and return a view ID. Each image fits its own scene bounds. |
+| `design pick X Y [VIEW]` or `design point OCC U V` | Obtain a handle by pixel or material address. A pick reports occurrence, definition, world position and available controls. |
+| `design inspect pick X Y [VIEW]` or `design inspect point OCC U V` | Inspect the pending edit with a read-only handle. Omitting VIEW selects the latest view of the requested state. |
+| `design normal HANDLE` | Read the oriented world normal on either state. |
+| `design move HANDLE X Y Z` | Translate the occurrence so the selected point reaches this world position once. |
+| `design pose HANDLE X Y Z (AXIS_XYZ)x3` | Set the translation and three right-handed orthonormal rotation columns. |
+| `design shared-radius HANDLE R` or `design shared-height HANDLE H` | Change the defining cylinder through any occurrence. |
+| `design local-radius HANDLE R [from KIND ID]` or `design inherit-radius HANDLE` | Set an absolute exception with optional provenance or resume inheritance. |
+| `design save FILE` | Write the accepted design only. |
+
+Accepting expires both sets of views and handles. Discarding leaves the accepted ones usable.
+
 ## What crosses a session boundary
 
 [Design persistence](native/document.h) uses a separate `3daxiom design 1 mm` envelope. `ax_design_save` writes each accepted definition once as a V9 span, followed by occurrences with stable IDs, definition references, poses and any explicit radius and origin. `ax_design_load` restores fresh observation states. Standalone span files continue to use `ax_save` and `ax_load`.

@@ -1,6 +1,6 @@
 # 3daxiom
 
-**20 December 2026 · Shared definitions and placed occurrences**
+**20 December 2026 · Select and edit parts in a shared view**
 
 3daxiom aims to make thinking about a three-dimensional object and creating it one continuous act. Neuralese is the proposed thin interface between a multimodal model and an editable spatial world.
 
@@ -18,16 +18,18 @@
 | [C geometry core](native/axiom.c) and [public API](include/axiom.h) | One surface between corresponding lines, cubics or [framed arcs](SPEC.md#circular-boundaries). Two independent points with local or cubic responses and one whole section at a different station. A point can also retain a projection condition on a finite image guide. |
 | [C design API](include/axiom_design.h) | [Place an editable span more than once](SPEC.md#shared-placement-and-editing), move a selected point by moving its occurrence, change shared cylinder dimensions or give one occurrence its own radius. Save and reload the design. |
 | [Session adapter](native/main.c) and [persistence](native/document.c) | Joint contributions, revision-bound observations, [selectable alternatives](SPEC.md#alternatives-and-selective-acceptance) and saved definitions |
-| [CPU inspection](native/view.c) | PNG views, [continuous pick refinement](SPEC.md#continuous-picks-and-normals), OBJ export and calibrated SVG comparison |
+| [CPU inspection](native/view.c) | [Shared design views and editable picks](SPEC.md#select-in-context), PNG output, [continuous pick refinement](SPEC.md#continuous-picks-and-normals), OBJ export and calibrated SVG comparison |
 | [Rust library](src/lib.rs) | Typed interface over the same C geometry. Source written, Rust toolchain unavailable in the build workspace. |
-| Build status | Native library and CLI compiled with warnings as errors. Composition is available through the C library. CLI and Rust operations address individual spans. No runtime verification or performance claims. |
+| Build status | Native library and CLI compiled with warnings as errors. The C library and CLI support design editing. The Rust wrapper addresses individual spans. No runtime verification or performance claims. |
 
-The archive contains source and build instructions. The native build uses `make` on a Unix host with a C11 compiler, libm and zlib development files. The outputs are `build/3daxiom` and `build/lib3daxiom.a`. The Rust wrapper has its own `Cargo.toml` and `build.rs`. There is no general image reconstruction, curvature solver or physical simulation yet.
+The archive contains source and build instructions. The native build uses `make` on a Unix host with a C11 compiler, libm and zlib development files. The outputs are `build/3daxiom` and `build/lib3daxiom.a`. The static library includes the viewer. Link viewer clients with `-lm -lz`. The Rust wrapper has its own `Cargo.toml` and `build.rs`. There is no general image reconstruction, curvature solver or physical simulation yet.
 
 ## Resume in a fresh session
 
 Read [LIVE_HANDOVER.md](LIVE_HANDOVER.md#resume-here) first for standing instructions. [VISION.md](VISION.md#think-and-create-in-unison) explains the ambition. [NEURALESE.md](NEURALESE.md) describes the interaction. [SPEC.md](SPEC.md) covers the narrow implemented contract. [GEOMETRY.md](GEOMETRY.md) includes further derivations. [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md#first-implementation-tasks) gives the build sequence.
 
-**First integrated interaction.** Select two points in an inspection view. With the calibrated source and mark in place, `align` can move one onto the guide while holding the other. Compare the projected wireframes, then revise the guide, the correspondence or either point. Visibility remains unknown. Inspect alternatives and adopt one property in a fresh proposal. **Next** — [select and edit a visible occurrence in a shared view](GEOMETRY.md#native-implementation-sequence).
+**First integrated interaction.** Select two points in an inspection view. With the calibrated source and mark in place, `align` can move one onto the guide while holding the other. Compare the projected wireframes, then revise the guide, the correspondence or either point. Visibility remains unknown. Inspect alternatives and adopt one property in a fresh proposal.
+
+**Working with repeated parts.** [Pick a visible occurrence](SPEC.md#select-in-context) and use the returned handle to move it, resize its shared definition or give it a local radius. A preview identifies the affected parts before acceptance. **Next** — [keep two selected points attached as the parts change](GEOMETRY.md#from-a-selected-point-to-placement).
 
 Work only on `main`. Keep the live handover current. No new test cases or test runs during fundamental development unless a critical blocker can only be resolved by testing. The historical `m0/` comparison material is suspended. Conserve development credits. Build efficiently while preserving creative freedom. Keep hardware constraints and resource management out of the product design.

@@ -221,7 +221,7 @@ For a lone full-ring decision the evaluator chooses the antipode as the zero of 
 
 ## Persistent composition
 
-**20 December 2026 · Architectural decision for step 7 · Shared placement and editing implemented in C. Contextual selection and attachment remain proposed.**
+**20 December 2026 · Architectural decision for step 7 · Shared placement, editing and contextual selection compiled in C. Attachment remains proposed.**
 
 Select one visible spoke. Moving the spoke, changing its design and making one dimension exceptional are three different decisions. The selection supplies the occurrence, definition, material location and observation frame. The author supplies the intended scope. The engine can compute the transformations, affected occurrences and surviving freedoms.
 

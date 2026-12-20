@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**20 December 2026 · Shared placements compiled in the native library**
+**20 December 2026 · Shared inspection and direct editing compiled**
 
 ## Resume here
 
@@ -22,7 +22,7 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [shared placement and editing](SPEC.md#shared-placement-and-editing). The C library exposes composition. The CLI and Rust wrapper still address individual spans. Rust remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [shared inspection and editing](SPEC.md#select-in-context). The Rust wrapper still addresses individual spans and remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
 
 **M1.5 first increment.** [Circular boundaries](SPEC.md#circular-boundaries) retain a frame and signed sweep in turns. Observe either rim and use `radius HANDLE R` to propose a change. Interior profiles use chords plus analytic remainders that vanish at the endpoints. Whole-section Move freezes its original remainders. V7 stores boundary definitions and frozen terms and reads V1–V6. Full turns have a cut. Whole-section targets remain cubic-compatible. Rebuild native consumers. Rust now returns typed boundaries.
 
@@ -36,7 +36,9 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 **Step 7 · Shared placement and editing.** [The design API](include/axiom_design.h) and [implementation](native/design.c) place accepted spans by stable ID. A material handle can read a world point, its tangents and normal, or the corresponding points across a family. Move one occurrence through its selected point, change the shared cylinder radius or height, or set and release a local radius with provenance. The preview reports ownership, masking, placement and effective shape separately. A sparse edit borrows no accepted storage. Acceptance invalidates sibling previews. [Design documents](native/document.c) embed each definition once and restore fresh observation states. Standalone V1–V9 reading remains separate.
 
-**Next on High** — [select in context](GEOMETRY.md#native-implementation-sequence) using one camera and depth buffer for all occurrences. Return an editable `AxLocation` from the visible hit, refining in the selected part’s frame. Then implement one-way material attachments and dimension propagation through a join.
+**Step 7 · Select in context.** The [viewer](native/view.c) samples each distinct effective shape once per view, projects all placements into one frame and retains the winning occurrence and triangle at the pixel centre. `ax_pick_scene` refines against the effective local span using the inverse placement of the camera. It returns an `AxLocation`, world position and both gaps. Visibility remains sampled. `ax_occurrence_at` reads the placement and exceptions directly. The CLI now accepts `design` commands alongside the standalone span workflow. One pending design edit at a time. Accepted picks support move, pose, shared dimensions and local radius control. Preview picks support inspection only. The static library includes the viewer. Link viewer clients with zlib and libm.
+
+**Next on High** — [attach and propagate](GEOMETRY.md#native-implementation-sequence). Use two selected material locations to retain a one-way attachment. Derive translation from the current effective shapes while keeping orientation free. Carry shared dimension effects through the join.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

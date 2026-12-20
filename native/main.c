@@ -12,7 +12,7 @@
 
 enum { CURVES = 256, HANDLES = 256, MAX_ARGS = 16 };
 typedef struct { char name[64]; AxCurve curve; AxForm form; } Named;
-typedef struct { AxSection section; int has_v; double v; uint64_t view; } Observation;
+typedef struct { AxSection section; int has_v; double v; uint64_t view; AxLocation location; } Observation;
 typedef struct { unsigned size; double az, el; } Camera;
 typedef struct Shot {
     uint64_t id;
@@ -39,6 +39,9 @@ typedef struct {
     uint64_t proposals, renders;
     Shot *views;
     Camera camera;
+    AxDesign *design;
+    AxDesignEdit *edit;
+    Shot *design_views, *edit_views;
 } Session;
 
 static const char help[] =
@@ -63,7 +66,14 @@ static const char help[] =
     " | alternatives | use ID | inspect ID point|section|active|pick|sample ..."
     " | adopt HANDLE position|offset|section|section-offset|rule|decision [replace]"
     " | accept [ID] | discard [ID] | pick X Y [VIEW]"
-    " | save FILE | load FILE | help | quit";
+    " | save FILE | load FILE | help | quit"
+    " | design new ID | design load FILE | design save FILE"
+    " | design add OCC [X Y Z] | design import OCC FILE [X Y Z] | design reuse OCC DEF [X Y Z]"
+    " | design view|preview FILE.png [SIZE AZ EL] | design [inspect] pick X Y [VIEW]"
+    " | design [inspect] point OCC U V | design [inspect] info | design normal HANDLE"
+    " | design move HANDLE X Y Z | design pose HANDLE X Y Z (AXIS_XYZ)x3"
+    " | design shared-radius|shared-height HANDLE VALUE | design local-radius HANDLE R [from KIND ID]"
+    " | design inherit-radius HANDLE | design accept|discard";
 
 /* Stable first token for clients, followed by the core's explanation. */
 static const char *core_error(int status)
@@ -77,10 +87,10 @@ static const char *core_error(int status)
         [AX_PARALLEL] = "parallel", [AX_OUTSIDE] = "outside", [AX_BOUND] = "bound",
         [AX_INCOMPLETE] = "incomplete", [AX_REPLACE] = "replace",
         [AX_DEPENDENCY] = "dependency", [AX_CYLINDRICAL] = "cylindrical",
-        [AX_NO_EFFECT] = "no_effect"
+        [AX_NO_EFFECT] = "no_effect", [AX_MEMORY] = "allocation_failed"
     };
     static char message[256];
-    if (status <= AX_OK || status > AX_NO_EFFECT) return "geometry_error";
+    if (status <= AX_OK || status > AX_MEMORY) return "geometry_error";
     snprintf(message, sizeof message, "%s %s", codes[status], ax_error(status));
     return message;
 }
@@ -127,12 +137,18 @@ static const Named *curve(const Session *s, const char *name)
 }
 
 /* Serial numbers never wrap. Only the storage slots are recycled. */
-static const Observation *lookup(const Session *s, const char *token)
+static const Observation *handle(const Session *s, const char *token)
 {
     uint64_t id;
     if (*token != '@' || !integer(token + 1, &id) || !id ||
         id > s->serial || s->serial - id >= HANDLES) return NULL;
     return &s->observations[(id - 1) % HANDLES];
+}
+
+static const Observation *lookup(const Session *s, const char *token)
+{
+    const Observation *h = handle(s,token);
+    return h && !h->location.state ? h : NULL;
 }
 
 static Choice *by_state(const Session *s, uint64_t state)
@@ -445,7 +461,7 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
         if (rc != AX_OK) return core_error(rc);
     }
 
-    s->observations[s->serial % HANDLES] = (Observation){section, point, v, pick ? shot->id : 0};
+    s->observations[s->serial % HANDLES] = (Observation){section, point, v, pick ? shot->id : 0, {0}};
     ++s->serial;
     printf("ok %s @%" PRIu64 " u %.17g", a[0], s->serial, u);
     if (choice) printf(" proposal %" PRIu64, choice->id);
@@ -1017,7 +1033,7 @@ static const char *decide(Session *s, int n, char **a)
     return NULL;
 }
 
-static const char *output(Session *s, int n, char **a)
+static const char *output(Session *s, int n, char **a, int design)
 {
     int view = !strcmp(a[0], "view"), preview = !strcmp(a[0], "preview");
     int obj = !strcmp(a[0], "obj"), compare = !strcmp(a[0], "compare");
@@ -1029,7 +1045,10 @@ static const char *output(Session *s, int n, char **a)
     } else if (obj && n == 3) {
         if (!bounded(a[2], 2, 512, &steps)) return "invalid_steps";
     } else if (n != 2 && !(compare && n == 3)) return "syntax";
-    if (preview && !s->choices) return "no_proposal";
+    if (preview && (design ? !s->edit : !s->choices)) return "no_proposal";
+    AxScene scene = {s->design, preview ? s->edit : NULL};
+    AxDesignInfo info = {0};
+    if (design && ax_design_info(scene,&info) != AX_OK) return "design_required";
     if ((view || preview) && s->renders == UINT64_MAX) return "view_limit";
 
     FILE *f = fopen(a[1], "wbx");
@@ -1042,11 +1061,14 @@ static const char *output(Session *s, int n, char **a)
              s->choices ? &s->choices->proposal.after : NULL, source);
         if (source && fclose(source) != 0) ok = 0;
     } else if (view || preview) {
-        const AxSpan *span = preview ? &s->choices->proposal.after : &s->span;
-        image = ax_render(span, cam.size, cam.az, cam.el);
+        if (design) image = ax_render_scene(scene,cam.size,cam.az,cam.el);
+        else {
+            const AxSpan *span = preview ? &s->choices->proposal.after : &s->span;
+            image = ax_render(span, cam.size, cam.az, cam.el);
+        }
         ok = image && ax_write_png(image, f);
     } else {
-        ok = obj ? ax_write_obj(&s->span, steps, f) : ax_save(f, &s->span);
+        ok = design ? ax_design_save(f,s->design) : obj ? ax_write_obj(&s->span, steps, f) : ax_save(f, &s->span);
     }
     if (fclose(f) != 0 || !ok) {
         remove(a[1]);
@@ -1062,18 +1084,256 @@ static const char *output(Session *s, int n, char **a)
             remove(a[1]);
             return "allocation_failed";
         }
-        Shot **list = view ? &s->views : &s->choices->views;
+        Shot **list = design ? (view ? &s->design_views : &s->edit_views)
+                             : (view ? &s->views : &s->choices->views);
         *shot = (Shot){++s->renders, cam, image, *list};
         *list = shot;
         if (view) s->camera = cam;
     }
-    printf("ok %s revision %" PRIu64, a[0],
-           preview ? s->choices->proposal.after.revision : s->span.revision);
+    printf("ok %s%s revision %" PRIu64, design ? "design " : "", a[0],
+           design ? info.revision : preview ? s->choices->proposal.after.revision : s->span.revision);
     if (view || preview) printf(" view %" PRIu64, s->renders);
-    if ((preview || compare) && s->choices) printf(" proposal %" PRIu64, s->choices->id);
+    if (!design && (preview || compare) && s->choices) printf(" proposal %" PRIu64, s->choices->id);
     if (compare) printf(" visibility unknown");
     putchar('\n');
     return NULL;
+}
+
+static void print_dimensions(const AxSpan *def, const AxOccurrence *o)
+{
+    if (!def->cylinder.mode) return;
+    printf(" shared-radius %.17g shared-height %.17g",def->forms[0].radius,def->cylinder.height);
+    if (o->has_radius) printf(" local-radius %.17g from %s %" PRIu64,
+                              o->radius,origins[o->origin.kind],o->origin.source);
+    else printf(" inherited");
+}
+
+static const char *design_info(AxScene scene, const char *action)
+{
+    AxDesignInfo info;
+    int rc = ax_design_info(scene,&info);
+    if (rc != AX_OK) return core_error(rc);
+    printf("ok design %s id %" PRIu64 " revision %" PRIu64 " definitions %zu occurrences %zu",
+           action,info.id,info.revision,info.definitions,info.occurrences);
+    for (size_t i = 0; i < info.occurrences; ++i) {
+        AxOccurrence o;
+        uint32_t effects;
+        if (ax_design_occurrence(scene,i,&o,&effects) != AX_OK) break;
+        if (!effects && !strcmp(action,"proposal")) continue;
+        printf(" occurrence %" PRIu64 " definition %" PRIu64, o.id,o.definition);
+        if (effects & AX_ADDED) printf(" added");
+        if (effects & AX_PLACEMENT_CHANGED) printf(" placement");
+        if (effects & AX_SHAPE_CHANGED) printf(" shape");
+        if (effects & AX_OWNER_CHANGED) printf(" owner");
+        if (effects & AX_ORIGIN_CHANGED) printf(" origin");
+        if (effects & AX_RADIUS_MASKED) printf(" masked");
+        AxSpan def;
+        if (ax_design_definition(scene,o.definition,&def) == AX_OK) print_dimensions(&def,&o);
+        printf(" translation");
+        print_point(o.pose.translation);
+        if (strcmp(action,"proposal") || (effects & AX_PLACEMENT_CHANGED)) {
+            printf(" axes");
+            print_point(o.pose.x);
+            print_point(o.pose.y);
+            print_point(o.pose.z);
+        }
+    }
+    putchar('\n');
+    return NULL;
+}
+
+static const char *design_observe(Session *s, AxScene scene, int n, char **a)
+{
+    if (s->serial == UINT64_MAX) return "handle_limit";
+    AxScenePick hit = {0};
+    Shot *shot = NULL;
+    if (!strcmp(a[0],"pick")) {
+        if (n != 3 && n != 4) return "syntax";
+        shot = scene.edit ? s->edit_views : s->design_views;
+        if (n == 4) {
+            uint64_t id;
+            if (!integer(a[3],&id)) return "invalid_view";
+            while (shot && shot->id != id) shot = shot->next;
+        }
+        if (!shot) return "view_required";
+        unsigned x,y;
+        if (!bounded(a[1],0,shot->camera.size-1,&x) ||
+            !bounded(a[2],0,shot->camera.size-1,&y)) return "invalid_pixel";
+        if (!ax_pick_scene(shot->map,scene,x,y,&hit)) return "miss";
+    } else {
+        uint64_t id;
+        double u,v;
+        if (n != 4 || !integer(a[1],&id) || !number(a[2],&u) || !number(a[3],&v))
+            return "syntax";
+        int rc = ax_locate(scene,id,u,v,&hit.location);
+        if (rc == AX_OK) rc = ax_world_point(scene,hit.location,&hit.position);
+        if (rc != AX_OK) return core_error(rc);
+    }
+    AxLocation at = hit.location;
+    AxOccurrence owner;
+    AxSpan def;
+    int rc = ax_occurrence_at(scene,at,&owner);
+    if (rc == AX_OK) rc = ax_design_definition(scene,at.definition,&def);
+    if (rc != AX_OK) return core_error(rc);
+    s->observations[s->serial % HANDLES] = (Observation){.location=at,.view=shot ? shot->id : 0};
+    ++s->serial;
+    printf("ok design %s @%" PRIu64 " occurrence %" PRIu64 " definition %" PRIu64
+           " u %.17g v %.17g xyz",a[0],s->serial,at.occurrence,at.definition,at.u,at.v);
+    print_point(hit.position);
+    if (shot) printf(" view %" PRIu64 " %s gap_px %.12g seed_uv %.17g %.17g seed_gap_px %.12g visibility sampled",
+                     shot->id,hit.refined ? "refined" : "approximate",hit.gap_px,
+                     hit.seed_u,hit.seed_v,hit.seed_gap_px);
+    print_dimensions(&def,&owner);
+    if (scene.edit) printf(" preview read_only");
+    else {
+        printf(" control move pose");
+        if (def.cylinder.mode) {
+            printf(" shared-radius shared-height local-radius");
+            if (owner.has_radius) printf(" inherit-radius");
+        }
+    }
+    putchar('\n');
+    return NULL;
+}
+
+static const char *design_add(Session *s, int n, char **a)
+{
+    AxOccurrence o = {.pose=ax_identity_pose()};
+    int current = !strcmp(a[0],"add"), args = current ? 2 : 3;
+    if ((n != args && n != args+3) || !integer(a[1],&o.id) ||
+        (n > args && !xyz(a+args,&o.pose.translation))) return "syntax";
+    AxSpan loaded;
+    const AxSpan *span = NULL;
+    if (current) {
+        if (!s->span.id) return "span_required";
+        span = &s->span;
+    } else if (!strcmp(a[0],"import")) {
+        FILE *f = fopen(a[2],"rb");
+        if (!f) return "open_failed";
+        int ok = ax_load(f,&loaded);
+        if (fclose(f) != 0 || !ok) return "load_failed";
+        span = &loaded;
+    } else if (!integer(a[2],&o.definition)) return "invalid_id";
+    if (span) o.definition = span->id;
+    int rc = ax_design_add(s->design,span,o,&s->edit);
+    if (rc == AX_CONFLICT) return "duplicate_id use reuse for an existing definition";
+    return rc == AX_OK ? NULL : core_error(rc);
+}
+
+static const char *design_control(Session *s, int n, char **a)
+{
+    if (n < 2) return "syntax";
+    const Observation *h = handle(s,a[1]);
+    if (!h || !h->location.state) return "unknown_handle";
+    AxLocation at = h->location;
+    const char *cmd = a[0];
+    int rc;
+    if (!strcmp(cmd,"normal") && n == 2) {
+        AxPoint normal;
+        AxScene scene = {s->design,NULL};
+        rc = ax_world_normal(scene,at,&normal);
+        if (rc == AX_STALE && s->edit)
+            rc = ax_world_normal((AxScene){s->design,s->edit},at,&normal);
+        if (rc != AX_OK) return core_error(rc);
+        printf("ok design normal %s xyz",a[1]);
+        print_point(normal);
+        putchar('\n');
+        return NULL;
+    }
+    if (s->edit) return "proposal_pending";
+    double value;
+    if (!strcmp(cmd,"move") && n == 5) {
+        AxPoint target;
+        if (!xyz(a+2,&target)) return "invalid_position";
+        rc = ax_design_move(s->design,at,target,&s->edit);
+    } else if (!strcmp(cmd,"pose") && n == 14) {
+        AxPose pose;
+        if (!xyz(a+2,&pose.translation) || !xyz(a+5,&pose.x) ||
+            !xyz(a+8,&pose.y) || !xyz(a+11,&pose.z)) return "invalid_pose";
+        rc = ax_design_pose(s->design,at,pose,&s->edit);
+    } else if (!strcmp(cmd,"inherit-radius") && n == 2) {
+        rc = ax_inherit_radius(s->design,at,&s->edit);
+    } else if (!strcmp(cmd,"local-radius") && (n == 3 || n == 6) && number(a[2],&value)) {
+        AxOrigin origin = {0};
+        if (n == 6) {
+            while (origin.kind <= AX_ASSUMPTION && strcmp(a[4],origins[origin.kind]))
+                ++origin.kind;
+            if (strcmp(a[3],"from") || origin.kind > AX_ASSUMPTION ||
+                !integer(a[5],&origin.source)) return "invalid_origin";
+        }
+        rc = ax_local_radius(s->design,at,value,origin,&s->edit);
+    } else if (!strcmp(cmd,"shared-radius") && n == 3 && number(a[2],&value)) {
+        rc = ax_shared_radius(s->design,at,value,&s->edit);
+    } else if (!strcmp(cmd,"shared-height") && n == 3 && number(a[2],&value)) {
+        rc = ax_shared_height(s->design,at,value,&s->edit);
+    } else return "syntax";
+    if (rc != AX_OK) return core_error(rc);
+    return design_info((AxScene){s->design,s->edit},"proposal");
+}
+
+static const char *design_command(Session *s, int n, char **a)
+{
+    if (!n) return "syntax";
+    const char *cmd = a[0];
+    if (!strcmp(cmd,"new") || !strcmp(cmd,"load")) {
+        if (n != 2) return "syntax";
+        if (s->design) return "design_exists";
+        if (!strcmp(cmd,"new")) {
+            uint64_t id;
+            if (!integer(a[1],&id)) return "invalid_id";
+            int rc = ax_design_create(id,&s->design);
+            if (rc != AX_OK) return core_error(rc);
+        } else {
+            FILE *f = fopen(a[1],"rb");
+            if (!f) return "open_failed";
+            AxDesign *loaded = NULL;
+            int ok = ax_design_load(f,&loaded);
+            if (fclose(f) != 0 || !ok) {
+                ax_design_free(loaded);
+                return "load_failed";
+            }
+            s->design = loaded;
+        }
+        return design_info((AxScene){s->design,NULL},cmd);
+    }
+    if (!s->design) return "design_required";
+    AxScene scene = {s->design,NULL};
+    if (!strcmp(cmd,"inspect")) {
+        if (!s->edit) return "no_proposal";
+        if (--n == 0) return "syntax";
+        cmd = *++a;
+        scene.edit = s->edit;
+    }
+    if (!strcmp(cmd,"info") && n == 1) return design_info(scene,scene.edit ? "preview" : "info");
+    if (!strcmp(cmd,"pick") || !strcmp(cmd,"point")) return design_observe(s,scene,n,a);
+    if (scene.edit) return "inspection_required";
+    if (!strcmp(cmd,"view") || !strcmp(cmd,"preview") || !strcmp(cmd,"save"))
+        return output(s,n,a,1);
+    if (!strcmp(cmd,"accept") || !strcmp(cmd,"discard")) {
+        if (n != 1) return "syntax";
+        if (!s->edit) return "no_proposal";
+        if (!strcmp(cmd,"accept")) {
+            int rc = ax_design_accept(s->design,s->edit);
+            if (rc != AX_OK) return core_error(rc);
+            clear_views(s->design_views);
+            s->design_views = NULL;
+        }
+        clear_views(s->edit_views);
+        s->edit_views = NULL;
+        ax_edit_free(s->edit);
+        s->edit = NULL;
+        AxDesignInfo info;
+        int rc = ax_design_info(scene,&info);
+        if (rc != AX_OK) return core_error(rc);
+        printf("ok design %s revision %" PRIu64 "\n",cmd,info.revision);
+        return NULL;
+    }
+    if (!strcmp(cmd,"add") || !strcmp(cmd,"reuse") || !strcmp(cmd,"import")) {
+        if (s->edit) return "proposal_pending";
+        const char *error = design_add(s,n,a);
+        return error ? error : design_info((AxScene){s->design,s->edit},"proposal");
+    }
+    return design_control(s,n,a);
 }
 
 static int inspection(const char *cmd)
@@ -1085,6 +1345,7 @@ static int inspection(const char *cmd)
 static const char *command(Session *s, int n, char **a)
 {
     const char *cmd = a[0];
+    if (!strcmp(cmd, "design")) return design_command(s,n-1,a+1);
     if (!strcmp(cmd, "help")) {
         if (n != 1) return "syntax";
         puts(help);
@@ -1097,7 +1358,7 @@ static const char *command(Session *s, int n, char **a)
         (!s->span.id && !strcmp(cmd, "cylinder"))) return start(s, n, a);
     if (!strcmp(cmd, "accept") || !strcmp(cmd, "discard") || !strcmp(cmd, "use"))
         return decide(s, n, a);
-    if (!strcmp(cmd, "preview")) return output(s, n, a);
+    if (!strcmp(cmd, "preview")) return output(s, n, a, 0);
     if (!strcmp(cmd, "alternatives")) {
         if (n != 1) return "syntax";
         printf("ok alternatives");
@@ -1142,7 +1403,7 @@ static const char *command(Session *s, int n, char **a)
         !strcmp(cmd, "cylinder") || !strcmp(cmd, "height") || !strcmp(cmd, "cylinder-mode") ||
         !strcmp(cmd, "boundaries") || !strcmp(cmd, "release")) return propose(s, n, a);
     if (!strcmp(cmd, "compare") || !strcmp(cmd, "save") || !strcmp(cmd, "obj") ||
-        !strcmp(cmd, "view")) return output(s, n, a);
+        !strcmp(cmd, "view")) return output(s, n, a, 0);
     if (!strcmp(cmd, "info")) {
         if (n != 1) return "syntax";
         const AxSpan *b = &s->span;
@@ -1183,6 +1444,10 @@ int main(int argc, char **argv)
         if (error) { printf("error %s\n", error); failed = 1; }
         if (fflush(stdout) != 0 || ferror(stdout)) { failed = 1; break; }
     }
+    clear_views(s.design_views);
+    clear_views(s.edit_views);
+    ax_edit_free(s.edit);
+    ax_design_free(s.design);
     clear_views(s.views);
     while (s.choices) drop_choice(&s.choices);
     return failed || fflush(stdout) != 0 || ferror(stdout);
