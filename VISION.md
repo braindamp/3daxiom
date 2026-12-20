@@ -12,6 +12,12 @@ When resuming this work, start with [the loop](#1-returning-to-the-original-obje
 
 **Our objective is to minimise the distance between what intelligence understands and what it can make computationally real, while extending its ability to understand, investigate and refine that reality.**
 
+**The ultimate objective is no distance between understanding and existence.**
+
+Our continuing task is to shorten that distance in two ways. **Translation** asks how many times an intelligence must recast what it understands before the engine can act on it. **Implementation** asks how many construction steps and calculations the engine needs to make that understanding real. For the wheel, can the model express the repeated spoke directly? Can the engine then compute its shape once and reuse it in all five places?
+
+If models gain more direct access to their own internal representations, we may be able to eliminate further translations, explicit instructions and even some construction calculations. Keep asking which steps can disappear. Neuralese and the engine itself should both become *hauchdünn*, retaining only what is needed to turn understanding into precise, persistent, editable computational reality.
+
 ## Think and create in unison
 
 > **Everything an intelligence can bring to understanding an object should be available to the act of creating it.**
