@@ -420,6 +420,15 @@ impl Profile {
     }
 }
 
+/// Position in millimetres and tangents per unit of material coordinate.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Differential {
+    pub position: Point,
+    pub du: Point,
+    pub dv: Point,
+}
+
 /// World displacement per millimetre of change in the selected radius.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -589,6 +598,19 @@ impl Span {
     pub fn point(&self, u: f64, v: f64) -> Result<Point, Error> {
         // SAFETY: The span is live and immutable. Success writes one point.
         unsafe { output(|out| ffi::ax_point(self, u, v, out)) }
+    }
+
+    /// Evaluate both analytic tangents on the observed revision.
+    pub fn differential(&self, section: Section, v: f64) -> Result<Differential, Error> {
+        // SAFETY: C checks the handle and initializes one complete differential.
+        unsafe { output(|out| ffi::ax_differential(self, section, v, out)) }
+    }
+
+    /// Unit direction of du cross dv. Pass this snapshot to Session::align
+    /// to keep the direction fixed as the surface changes.
+    pub fn normal(&self, section: Section, v: f64) -> Result<Point, Error> {
+        // SAFETY: C checks the handle and writes one vector on success.
+        unsafe { output(|out| ffi::ax_normal(self, section, v, out)) }
     }
 
     /// Evaluate this section continuously, including local responses.
@@ -1169,7 +1191,7 @@ unsafe fn output<T>(call: impl FnOnce(*mut T) -> c_int) -> Result<T, Error> {
 mod ffi {
     use super::{
         c_int, CircularArc, Curve, Pixel, Point, Profile, Proposal, RawContribution, RawOrigin, RawPlacement, Reference,
-        RadiusResponse, Response, Section, Span,
+        Differential, RadiusResponse, Response, Section, Span,
     };
 
     extern "C" {
@@ -1198,6 +1220,9 @@ mod ffi {
         pub fn ax_evaluate(profile: *const Profile, v: f64, out: *mut Point) -> c_int;
         pub fn ax_read(span: *const Span, section: Section, out: *mut Curve) -> c_int;
         pub fn ax_point(span: *const Span, u: f64, v: f64, out: *mut Point) -> c_int;
+        pub fn ax_differential(span: *const Span, section: Section, v: f64,
+                               out: *mut Differential) -> c_int;
+        pub fn ax_normal(span: *const Span, section: Section, v: f64, out: *mut Point) -> c_int;
         pub fn ax_target(
             span: *const Span,
             section: Section,

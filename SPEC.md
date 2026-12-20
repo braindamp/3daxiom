@@ -60,7 +60,7 @@ An edit at the same station replaces its decision. A different station requires 
 
 **Point scope.** `ax_place` and Rust `Target::Point` retain the material coordinates (a,t) and one world position (Keep) or offset from F(a,t) (Move). Both take an absolute target. Only that point is committed. A boundary change recomputes the provisional section from the current base and that decision. The response may use all three world axes inside the u interval. On cut spans both v endpoints stay on the base, even with free sides. The engine can revise this point or release it independently.
 
-`keep-point HANDLE` holds an observation at its current position. `move-point HANDLE` retains its current offset. Either accepts an absolute X Y Z, optional LEFT RIGHT in u and an optional `from KIND ID`. A supplied position defaults to design with source 0. An omitted position defaults to a snapshot of the observed revision. Other origins are evidence, inference and assumption. The source is a design-local unsigned 64-bit reference. The record carries no external data or live link. A pick establishes approximate material coordinates once. `active` returns the exact retained reference at the current revision, including after reload. `info` and the proposal report scope, point value, origin and completion.
+`keep-point HANDLE` holds an observation at its current position. `move-point HANDLE` retains its current offset. Either accepts an absolute X Y Z, optional LEFT RIGHT in u and an optional `from KIND ID`. A supplied position defaults to design with source 0. An omitted position defaults to a snapshot of the observed revision. Other origins are evidence, inference and assumption. The source is a design-local unsigned 64-bit reference. The record carries no external data or live link. A [pick](#continuous-picks-and-normals) establishes material coordinates once. `active` returns the exact retained reference at the current revision, including after reload. `info` and the proposal report scope, point value, origin and completion.
 
 **Equal-inner completion.** For a point decision use the base section as C. For the existing whole-section operation (`ax_through`, Rust `Target::Through`, CLI `keep` or `move` with coordinates) use the observed section as C.
 
@@ -90,6 +90,14 @@ The first simultaneous evaluator retains up to two interior material points and 
 - `ax_influence` gives the effective support and peak magnitude of each contribution. `ax_affected` bounds changed responses before and after the proposal, including changes to neighbours and removed support. These are conservative extents in material coordinates. The sum of overlapping fields can have a different peak.
 - Duplicate pair inputs return AX_REDUNDANT for identical requests, AX_CONFLICT for incompatible positions and AX_AMBIGUOUS for competing meanings at the same position. An independent point on a whole section returns AX_OVERLAP. This evaluator cannot reconcile those scopes yet. AX_OCCUPIED identifies a capacity limit.
 
+## Continuous picks and normals
+
+`pick X Y [VIEW]` starts at the frontmost rendered triangle covering the pixel centre. It refines that material location on the continuous surface using the original orthographic camera. This applies to accepted views and `inspect ID pick` on a preview. The returned handle belongs to the rendered state. Preview handles remain read-only.
+
+The solver projects both material tangents into the view and solves for a correction in u and v. Steps must reduce the pixel distance and stay within one sampled interval of the original hit on each axis. Periodic v can cross the seam. A regular solution with the triangle's orientation and a gap of at most 10⁻⁶ pixel is labelled `refined`. Otherwise the original hit is labelled `approximate`. The output gives the original coordinates in `seed_uv` and the continuous surface's screen distances before and after selection in `seed_gap_px` and `gap_px`. Visibility remains sampled. A small gap alone cannot establish the frontmost continuous intersection.
+
+C callers can use `ax_pick_surface` with the original span and view or `ax_pick` for the mesh estimate. `ax_differential` and Rust `Span::differential` return position and both analytic tangents in millimetres per unit material coordinate. `normal HANDLE`, `ax_normal` and Rust `Span::normal` return the unit direction of du × dv. Its orientation follows the material coordinates. A degenerate tangent plane can return AX_AMBIGUOUS.
+
 ## Fixed calibrated comparison
 
 `camera IMAGE W H Qx12` supplies an external image ID, width and height in pixels and a row-major 3×4 projection matrix. Q maps homogeneous world millimetres to (x depth, y depth, depth). The supplied sign defines positive depth in front of the camera. Use undistorted source pixels, origin at the top left corner, x right and y down. The native check requires finite rows and a numerically independent spatial block. Calibration accuracy is supplied by the caller.
@@ -107,6 +115,8 @@ Acceptance changes only the radius. The fit consumes no point slot and creates n
 ### Live projection condition
 
 `align HANDLE DX DY DZ` binds a point to the current guide along the world line through its observed position in the supplied nonzero direction. Either sign of travel is allowed. The command accepts optional u bounds, `local V0 V1` or `cubic` and a final `holding HANDLE` for a new independent protection in the same revision. The C and Rust entry points are `ax_align` and `ax_align_holding`, and `Session::align` and `Session::align_holding`.
+
+Use `align HANDLE normal` or `rebind HANDLE normal` to take the direction once from the observed surface. The normal is sampled before any rebinding. The resulting world direction stays fixed through subsequent geometry edits. Rust callers can pass the result of `Span::normal` to `Session::align` or `Session::align_holding`.
 
 The point retains its material location, world anchor, direction, design choice of guide, permissions and completion. Revisions to the same guide or camera recompute the [intersection](GEOMETRY.md#the-same-idea-in-a-view). The original anchor survives boundary changes. An accepted position can instead be captured with `keep-point` or `move-point`, ending the live condition. The sole live guide must be released or converted before switching source IDs.
 
@@ -126,7 +136,7 @@ Keep and Move goals supply absolute positions. Compute Move offsets against the 
 
 ### Alternatives and selective acceptance
 
-Each proposal receives a short session ID. `alternatives` lists IDs with the current choice first. `use ID` selects the proposal for `preview`, `compare` and comparison against an accepted point. `inspect ID` followed by `info`, `point`, `section`, `active`, `sample` or `pick` addresses a specific alternative. PNG renders retain their camera and pick map. `pick X Y [VIEW]` defaults to the latest view of that state. Pixel picks remain approximate. `active` retrieves exact decisions.
+Each proposal receives a short session ID. `alternatives` lists IDs with the current choice first. `use ID` selects the proposal for `preview`, `compare` and comparison against an accepted point. `inspect ID` followed by `info`, `point`, `section`, `active`, `sample` or `pick` addresses a specific alternative. PNG renders retain their camera and pick map. `pick X Y [VIEW]` defaults to the latest view of that state. The pick reports its screen discrepancy and whether refinement converged. `active` retrieves exact decisions.
 
 `adopt HANDLE PROPERTY [replace]` selects one property from a live alternative of an existing design. C exposes `ax_adopt` and Rust exposes `Proposal::observe` and `Session::adopt`. The output is a fresh proposal against the accepted definition. The source alternative remains available. All other accepted decisions continue to apply.
 

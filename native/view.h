@@ -19,6 +19,20 @@ void ax_free_view(AxView *view);
    on curved spans. Returns 0 on background or error, leaving outputs alone. */
 int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v);
 
+/* A local continuous hit or the original mesh estimate. Both gaps measure
+   the continuous surface against the pixel centre in the rendered camera.
+   The frontmost triangle supplies the seed. Visibility of the continuous
+   point is not certified. Returns 0 on miss or mismatched source. */
+typedef struct {
+    AxSection section;
+    double v;
+    AxPoint position;
+    double seed_u, seed_v, seed_gap_px, gap_px;
+    int refined;
+} AxPick;
+int ax_pick_surface(const AxView *view, const AxSpan *span,
+                    unsigned x, unsigned y, AxPick *out);
+
 /* Writers return 1 on success. Caller owns, flushes and closes the stream.
    Open PNG in binary mode. The comparison SVG uses one fixed camera,
    optionally with a source PNG. The wireframe establishes no visibility. */

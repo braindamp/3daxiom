@@ -54,8 +54,8 @@ static const char help[] =
     " | view FILE.png [SIZE AZ EL] | obj FILE [STEPS]"
     " | camera IMAGE W H Qx12 | guide ID X0 Y0 X1 Y1 | project HANDLE"
     " | radius-response POINT [RIM] | fit-radius POINT [RIM]"
-    " | align HANDLE DX DY DZ [LEFT RIGHT] [local V0 V1] [holding HANDLE]"
-    " | rebind HANDLE [DX DY DZ] [LEFT RIGHT] [local V0 V1]"
+    " | normal HANDLE | align HANDLE (normal|DX DY DZ) [LEFT RIGHT] [local V0 V1] [holding HANDLE]"
+    " | rebind HANDLE [normal|DX DY DZ] [LEFT RIGHT] [local V0 V1]"
     " | compare FILE.svg [SOURCE.png]"
     " | begin [ID [locked|free]] | at keep|move U V X Y Z [LEFT RIGHT] [local V0 V1]"
     " | at guide U V X Y Z DX DY DZ [LEFT RIGHT] [local V0 V1]"
@@ -392,6 +392,7 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
     int active = !strcmp(a[0], "active");
     if (active ? n > 2 : !(pick && n == 4) && n != (point ? 3 : 2)) return "syntax";
     if (s->serial == UINT64_MAX) return "handle_limit";
+    AxPick hit = {0};
     double u, v = 0;
     if (active) {
         if (n == 1 && (span->points[1].mode || (span->mode && span->points[0].mode)))
@@ -424,18 +425,25 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
         if (!shot) return "view_required";
         if (!bounded(a[1], 0, shot->camera.size - 1, &x) ||
             !bounded(a[2], 0, shot->camera.size - 1, &y)) return "invalid_pixel";
-        if (!ax_pick(shot->map, x, y, &u, &v)) return "miss";
+        if (!ax_pick_surface(shot->map, span, x, y, &hit)) return "miss";
+        u = hit.section.u;
+        v = hit.v;
     } else if (!number(a[1], &u) || (point && !number(a[2], &v))) {
         return "invalid_parameter";
     }
     if (point && span->cylinder.periodic && v == 1) v = 0;
     AxSection section;
-    int rc = ax_observe(span, u, &section);
-    if (rc != AX_OK) return core_error(rc);
     AxPoint p;
     AxProfile profile;
-    rc = point ? ax_point(span, u, v, &p) : ax_profile(span, section, &profile);
-    if (rc != AX_OK) return core_error(rc);
+    if (pick) {
+        section = hit.section;
+        p = hit.position;
+    } else {
+        int rc = ax_observe(span, u, &section);
+        if (rc != AX_OK) return core_error(rc);
+        rc = point ? ax_point(span, u, v, &p) : ax_profile(span, section, &profile);
+        if (rc != AX_OK) return core_error(rc);
+    }
 
     s->observations[s->serial % HANDLES] = (Observation){section, point, v, pick ? shot->id : 0};
     ++s->serial;
@@ -443,8 +451,11 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
     if (choice) printf(" proposal %" PRIu64, choice->id);
     if (pick) printf(" view %" PRIu64, shot->id);
     if (point) {
-        printf(" v %.17g%s xyz", v, pick ? " approximate" : "");
+        printf(" v %.17g%s xyz", v, pick ? (hit.refined ? " refined" : " approximate") : "");
         print_point(p);
+        if (pick)
+            printf(" gap_px %.12g seed_uv %.17g %.17g seed_gap_px %.12g visibility sampled",
+                   hit.gap_px, hit.seed_u, hit.seed_v, hit.seed_gap_px);
         if (pick && choice) {
             printf(" select via adopt");
         } else if (pick) {
@@ -478,6 +489,26 @@ static const char *observe(Session *s, Choice *choice, int n, char **a)
     }
     describe_boundary(span, u);
     describe_cylinder(span);
+    putchar('\n');
+    return NULL;
+}
+
+static const char *normal(Session *s, int n, char **a)
+{
+    if (n != 2) return "syntax";
+    const Observation *h = lookup(s,a[1]);
+    if (!h) return "unknown_handle";
+    if (!h->has_v) return "point_handle_required";
+    const AxSpan *span = &s->span;
+    Choice *choice = by_state(s,h->section.state);
+    if (choice) span = &choice->proposal.after;
+    AxPoint direction;
+    int rc = ax_normal(span,h->section,h->v,&direction);
+    if (rc != AX_OK) return core_error(rc);
+    printf("ok normal %s",a[1]);
+    if (choice) printf(" proposal %" PRIu64,choice->id);
+    printf(" du_cross_dv unit");
+    print_point(direction);
     putchar('\n');
     return NULL;
 }
@@ -535,13 +566,20 @@ static const char *place(Session *s, int n, char **a)
         l = prior->u.left;
         r = prior->u.right;
     }
-    if (n == 4 || n == 7) {
+    int use_normal = align && n >= 3 && !strcmp(a[2], "normal");
+    if (use_normal ? n == 5 : (n == 4 || n == 7)) {
         if (!number(a[n-2], &l) || !number(a[n-1], &r)) return "invalid_support";
         n -= 2;
     }
     if (align) {
         AxPoint d;
-        if (rebind && n == 2) d = prior->direction;
+        if (use_normal) {
+            if (n != 3) return "syntax";
+            /* Take the direction once from the observed surface. The live
+               binding continues to use its fixed world line. */
+            int status = ax_normal(&s->span, h->section, h->v, &d);
+            if (status != AX_OK) return core_error(status);
+        } else if (rebind && n == 2) d = prior->direction;
         else if (n != 5 || !xyz(a+2, &d)) return "invalid_direction";
         int rc = hold ? ax_align_holding(&s->span, h->section, h->v, d, l, r, response,
                                          hold->section, hold->v, &s->proposal)
@@ -1082,6 +1120,7 @@ static const char *command(Session *s, int n, char **a)
         if (!inspection(a[2])) return "inspection_required";
         return observe(s, c, n-2, a+2);
     }
+    if (!strcmp(cmd, "normal")) return normal(s, n, a);
     if (!s->span.id) return "span_required";
     if (inspection(cmd)) return observe(s, NULL, n, a);
     if (!strcmp(cmd, "adopt")) return adopt(s, n, a);

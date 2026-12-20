@@ -1,5 +1,6 @@
 #include "view.h"
 #include "vector.h"
+#include <float.h>
 #include <stdlib.h>
 #include <inttypes.h>
 #include <string.h>
@@ -119,6 +120,7 @@ typedef struct {
 
 struct AxView {
     Camera camera;
+    AxSection source;
     unsigned size, rows, cols, periodic;
     double station, stroke;
     double point_u[AX_POINTS], point_v[AX_POINTS];
@@ -141,6 +143,18 @@ static double max_abs(AxPoint p) {
 
 static AxPoint divide(AxPoint p, double d) {
     return (AxPoint){p.x/d, p.y/d, p.z/d};
+}
+
+static AxPoint camera_vector(const Camera *cam, AxPoint vector) {
+    AxPoint p = divide(vector, cam->unit);
+    return (AxPoint){dot(p,cam->right), dot(p,cam->up), dot(p,cam->eye)};
+}
+
+static AxPoint screen_point(const AxView *view, AxPoint p) {
+    const Camera *cam = &view->camera;
+    p.x = 0.5*view->size + (p.x-cam->cx)*cam->scale;
+    p.y = 0.5*view->size - (p.y-cam->cy)*cam->scale;
+    return p;
 }
 
 /* Soft key above the left shoulder, skylight and a broad reflection.
@@ -198,8 +212,7 @@ static int project(AxView *view, const AxSpan *span, double az, double el) {
     if (cam->unit == 0) return 0;
     double xmin = 0, xmax = 0, ymin = 0, ymax = 0;
     for (unsigned k = 0; k < count; ++k) {
-        AxPoint p = divide(view->grid[k].p, cam->unit);
-        AxPoint q = {dot(p,cam->right), dot(p,cam->up), dot(p,cam->eye)};
+        AxPoint q = camera_vector(cam, view->grid[k].p);
         view->grid[k].p = q;
         xmin = fmin(xmin,q.x);
         xmax = fmax(xmax,q.x);
@@ -222,8 +235,7 @@ static int project(AxView *view, const AxSpan *span, double az, double el) {
     }
     for (unsigned k = 0; k < count; ++k) {
         AxPoint *p = &view->grid[k].p;
-        p->x = 0.5*view->size + (p->x-cam->cx)*cam->scale;
-        p->y = 0.5*view->size - (p->y-cam->cy)*cam->scale;
+        *p = screen_point(view, *p);
     }
     return 1;
 }
@@ -259,16 +271,110 @@ static double lerp(double x, double y, double f) {
     return x + f*(y-x);
 }
 
-int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v) {
+static int seed_hit(const AxView *view, unsigned x, unsigned y,
+                    Triangle *t, double *u, double *v) {
     if (!view || !u || !v || x >= view->size || y >= view->size) return 0;
     int face = view->visible[y*view->size + x];
     if (!face) return 0;
-    Triangle t = triangle(view,face);
+    *t = triangle(view,face);
     double b, c;
-    if (!weights(&t, x+0.5, y+0.5, &b, &c)) return 0;
-    *u = lerp(t.a->u, t.b->u, b);
-    *v = lerp(t.a->v, t.c->v, c);
+    if (!weights(t, x+0.5, y+0.5, &b, &c)) return 0;
+    *u = lerp(t->a->u, t->b->u, b);
+    *v = lerp(t->a->v, t->c->v, c);
     if (view->periodic && *v == 1) *v = 0;
+    return 1;
+}
+
+int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v) {
+    Triangle t;
+    return seed_hit(view,x,y,&t,u,v);
+}
+
+static AxPoint screen_error(const AxView *view, AxPoint position, unsigned x, unsigned y) {
+    const Camera *cam = &view->camera;
+    AxPoint q = screen_point(view, camera_vector(cam, ax_sub(position,cam->origin)));
+    return (AxPoint){x+0.5-q.x, y+0.5-q.y, 0};
+}
+
+/* Solve the two screen equations in the tangent plane. Normalising
+   columns separately keeps a change of material scale out of the angle
+   check. Both triangle edges reverse together on the second half-cell. */
+static int pick_step(const Camera *cam, const AxDifferential *surface, double det,
+                     AxPoint error, double *du, double *dv) {
+    AxPoint a = camera_vector(cam,surface->du), b = camera_vector(cam,surface->dv);
+    double lu = hypot(a.x,a.y), lv = hypot(b.x,b.y);
+    if (!(lu > 0 && lv > 0)) return 0;
+    a.x /= lu; a.y /= -lu;
+    b.x /= lv; b.y /= -lv;
+    double sine = a.x*b.y - a.y*b.x;
+    if (!(fabs(sine) > sqrt(DBL_EPSILON)) || (sine < 0) != (det < 0)) return 0;
+    *du = (error.x*b.y-error.y*b.x)/sine/lu/cam->scale;
+    *dv = (a.x*error.y-a.y*error.x)/sine/lv/cam->scale;
+    return isfinite(*du) && isfinite(*dv);
+}
+
+int ax_pick_surface(const AxView *view, const AxSpan *span,
+                    unsigned x, unsigned y, AxPick *out) {
+    if (!view || !span || !out) return 0;
+    AxSection ref = view->source;
+    if (span->id != ref.id || span->revision != ref.revision || span->state != ref.state)
+        return 0;
+    Triangle t;
+    double u, v;
+    if (!seed_hit(view,x,y,&t,&u,&v)) return 0;
+    ref.u = u;
+    AxPick seed = {.section=ref, .v=v, .seed_u=u, .seed_v=v};
+    AxDifferential surface;
+    int regular = ax_differential(span,ref,v,&surface) == AX_OK;
+    if (regular) seed.position = surface.position;
+    else if (ax_point(span,u,v,&seed.position) != AX_OK) return 0;
+    AxPoint error = screen_error(view,seed.position,x,y);
+    seed.gap_px = seed.seed_gap_px = hypot(error.x,error.y);
+    if (!isfinite(seed.gap_px)) return 0;
+    *out = seed;
+    if (!regular) return 1;
+
+    /* Stay within one sampled interval of the original hit on each axis.
+       Keep v unwrapped for the step and its distance from the seed. */
+    double width = fabs(t.b->u-t.a->u), height = fabs(t.c->v-t.a->v);
+    double gap = seed.gap_px, along = v;
+    for (int iteration = 0; ; ++iteration) {
+        double du, dv;
+        if (!pick_step(&view->camera,&surface,t.det,error,&du,&dv)) break;
+        if (gap <= 1e-6) {
+            out->section = ref;
+            out->v = v;
+            out->position = surface.position;
+            out->gap_px = gap;
+            out->refined = 1;
+            return 1;
+        }
+        if (iteration == 10) break;
+        int improved = 0;
+        for (double step = 1; step >= 1.0/64; step *= 0.5) {
+            double a = ref.u+step*du, b = along+step*dv;
+            if (a < 0 || a > 1 || fabs(a-seed.seed_u) > width ||
+                fabs(b-seed.seed_v) > height) continue;
+            double material = view->periodic ? b-floor(b) : b;
+            if (material < 0 || material > 1) continue;
+            AxSection candidate = ref;
+            candidate.u = a;
+            AxDifferential trial;
+            if (ax_differential(span,candidate,material,&trial) != AX_OK) continue;
+            AxPoint e = screen_error(view,trial.position,x,y);
+            double next = hypot(e.x,e.y);
+            if (!(next < gap)) continue;
+            ref = candidate;
+            surface = trial;
+            along = b;
+            v = material;
+            gap = next;
+            error = e;
+            improved = 1;
+            break;
+        }
+        if (!improved) break;
+    }
     return 1;
 }
 
@@ -400,6 +506,7 @@ AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {
     AxView *view = calloc(1,sizeof(*view));
     if (!view) return NULL;
     view->size = size;
+    view->source = (AxSection){span->id, span->revision, 0, span->state};
     view->periodic = span->cylinder.periodic;
     view->stroke = fmax(0.85, size/800.0);
     view->station = span->mode == AX_NONE ? -1 : span->region.station;

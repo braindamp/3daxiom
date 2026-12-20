@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**20 December 2026 · M1.5 periodic cylinder editing compiled natively**
+**20 December 2026 · M2 continuous picks and normal control compiled natively**
 
 ## Resume here
 
@@ -22,7 +22,7 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through periodic cylinder editing. Rust remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [continuous picking and normal control](SPEC.md#continuous-picks-and-normals). Rust remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
 
 **M1.5 first increment.** [Circular boundaries](SPEC.md#circular-boundaries) retain a frame and signed sweep in turns. Observe either rim and use `radius HANDLE R` to propose a change. Interior profiles use chords plus analytic remainders that vanish at the endpoints. Whole-section Move freezes its original remainders. V7 stores boundary definitions and frozen terms and reads V1–V6. Full turns have a cut. Whole-section targets remain cubic-compatible. Rebuild native consumers. Rust now returns typed boundaries.
 
@@ -32,7 +32,9 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 **Periodic cylinders.** Append `periodic` to a full-turn cylinder at creation. A seam point has one identity at v = 0 or 1. Point and section releases are separate. The default ring response tapers to zero at the antipode for one decision and at the companion point for two on one ring. Local limits in descending order cross the seam. Profiles, guide fitting, picks and export follow the same topology. V9 retains it explicitly. V1–V8 keep their cuts. Periodic spans support point decisions and shared dimensions. Whole-section cubic targets and side locks remain specific to cut spans.
 
-**Suggested next increment on High** — [M2 continuous selection](IMPLEMENTATION_PLAN.md#m2--visual-evidence-as-an-operand). Refine an inspection pick against the continuous surface using the sampled material hit as the starting point. Keep the original view and revision, preserve periodic correspondence and report the remaining screen discrepancy. Retain the approximate hit when refinement is inconclusive.
+**M2 continuous selection.** The CLI uses `ax_pick_surface` on the rendered state. The visible triangle seeds a local solve against the continuous surface in the original orthographic camera. It returns a revision-bound handle and both screen gaps. Inconclusive solves keep the mesh estimate. Visibility remains sampled. `ax_differential` computes the material tangents. `normal HANDLE` reads their oriented unit normal. `align HANDLE normal` and `rebind HANDLE normal` take the direction once from the observed surface and retain the existing fixed world line semantics.
+
+**Next architectural decision** — continue [step 7](IMPLEMENTATION_PLAN.md#first-implementation-tasks) with persistent composition. Determine how one editable definition can have multiple placed occurrences while preserving observation identity, shared edits and explicitly local changes. Keep the existing single-span workflow usable. Rust exposes the differential and normal in source only.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

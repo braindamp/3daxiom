@@ -149,6 +149,12 @@ int ax_influence(const AxSpan *span, unsigned index, AxInfluence *out);
 
 int ax_profile(const AxSpan *span, AxSection section, AxProfile *out);
 int ax_evaluate(const AxProfile *profile, double v, AxPoint *out);
+/* World position and analytic partial derivatives per unit of material
+   coordinate. Tangents retain their magnitude and can be dependent. */
+typedef struct { AxPoint position, du, dv; } AxDifferential;
+int ax_differential(const AxSpan *span, AxSection section, double v, AxDifferential *out);
+/* Unit direction of du cross dv, following material orientation. */
+int ax_normal(const AxSpan *span, AxSection section, double v, AxPoint *out);
 /* Exact cubic only. AX_NONCUBIC leaves out untouched. */
 int ax_read(const AxSpan *span, AxSection section, AxCurve *out);
 /* Peak contribution in mm for a single point. Use ax_influence for a pair. */

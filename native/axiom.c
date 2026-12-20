@@ -527,16 +527,32 @@ static double weight(AxRegion r, double u) {
                               : (r.right-u)/(r.right-r.station));
 }
 
+/* Differentiate the two halves in their own material intervals.
+   The join and both limits have zero slope by construction. */
+static double weight_slope(AxRegion r, double x) {
+    if (x <= r.left || x >= r.right || x == r.station) return 0;
+    double end = x < r.station ? r.left : r.right;
+    double width = r.station-end;
+    double t = (x-end)/width;
+    double q = t*(1-t);
+    return 30*q*q/width;
+}
+
 static AxCurve through(AxCurve c, AxPoint change) {
     c.p[1] = ax_add(c.p[1], change);
     c.p[2] = ax_add(c.p[2], change);
     return c;
 }
 
-static AxCurve section_at(const AxSpan *s, double u, double w) {
-    AxCurve c = base(s, u);
+static AxCurve section_at(const AxSpan *s, double u, double w, int du) {
+    AxCurve c;
+    if (!du) c = base(s,u);
+    else if (s->cylinder.mode) {
+        AxPoint axis = ax_mul(s->forms[0].normal, s->cylinder.height);
+        c = (AxCurve){{axis,axis,axis,axis}};
+    } else c = difference(base(s,1),base(s,0));
     if (!w) return c;
-    if (u == s->region.station && s->mode == AX_KEEP) return s->value;
+    if (!du && u == s->region.station && s->mode == AX_KEEP) return s->value;
     AxCurve d = displacement(s);
     for (int i = 0; i < 4; ++i)
         c.p[i] = ax_add(c.p[i], ax_mul(d.p[i], w));
@@ -559,13 +575,17 @@ static void append_bend(AxProfile *p, AxBend b) {
     }
 }
 
-/* Build once per material section. No control polygon or sampling grid
-   becomes an input to a subsequent decision. */
-static AxProfile profile_at(const AxSpan *s, double u) {
-    double influence = s->mode ? weight(ax_section_support(s), u) : 0;
-    AxProfile result = {.cubic=section_at(s, u, influence), .periodic=s->cylinder.periodic};
+/* The section and its u derivative use the same functions of v. Only
+   interpolation coefficients and support weights vary along u. */
+static AxProfile section_profile(const AxSpan *s, double u, int du) {
+    double influence = 0;
+    if (s->mode) {
+        AxRegion support = ax_section_support(s);
+        influence = du ? weight_slope(support,u) : weight(support,u);
+    }
+    AxProfile result = {.cubic=section_at(s,u,influence,du), .periodic=s->cylinder.periodic};
     for (int i = 0; i < 2; ++i) {
-        double coeff = arc_weight(s,i,u);
+        double coeff = du ? (s->cylinder.mode ? 0 : i ? 1 : -1) : arc_weight(s,i,u);
         if (s->mode == AX_KEEP)
             coeff -= influence * arc_weight(s,i,s->region.station);
         append_bend(&result, bend(s->forms[i], coeff));
@@ -580,10 +600,10 @@ static AxProfile profile_at(const AxSpan *s, double u) {
         const AxPointDecision *p = s->points+i;
         if (!p->mode) break;
         Basis b = basis(s, i);
-        double w = weight(b.u, u);
+        double w = du ? weight_slope(b.u,u) : weight(b.u,u);
         if (!w) continue;
         AxTerm *term = result.terms+i;
-        if (u == p->u.station) {
+        if (!du && u == p->u.station) {
             term->has_knot = 1;
             term->knot = p->v;
             term->value = position(s, p);
@@ -602,6 +622,10 @@ static AxProfile profile_at(const AxSpan *s, double u) {
         }
     }
     return result;
+}
+
+static AxProfile profile_at(const AxSpan *s, double u) {
+    return section_profile(s,u,0);
 }
 
 int ax_profile(const AxSpan *s, AxSection ref, AxProfile *out) {
@@ -630,6 +654,61 @@ int ax_evaluate(const AxProfile *p, double v, AxPoint *out) {
     }
     *out = x;
     return AX_OK;
+}
+
+static AxPoint profile_tangent(const AxProfile *p, double v) {
+    /* A knot overrides the rounded position only. Differentiate the
+       underlying interpolant, including at a retained point. */
+    const AxPoint *c = p->cubic.p;
+    AxPoint a = ax_sub(c[1],c[0]), b = ax_sub(c[2],c[1]), d = ax_sub(c[3],c[2]);
+    AxPoint dv = ax_mul(ax_mix(ax_mix(a,b,v),ax_mix(b,d,v),v),3);
+    for (int i = 0; i < AX_BENDS && p->bends[i].turns; ++i) {
+        AxBend h = p->bends[i];
+        double omega = 6.28318530717958647692*h.turns;
+        double cm1, sn, end_c, end_s;
+        phase(h.turns*v, &cm1, &sn);
+        phase(h.turns, &end_c, &end_s);
+        /* Each harmonic is stored relative to its endpoint chord. */
+        dv = ax_add(dv, ax_add(ax_mul(h.cosine,-omega*sn-end_c),
+                               ax_mul(h.sine,omega*(1+cm1)-end_s)));
+    }
+    for (int i = 0; i < AX_POINTS; ++i) {
+        const AxTerm *t = p->terms+i;
+        if (t->has_local) {
+            double slope = weight_slope(t->local, lift(t->local,v));
+            dv = ax_add(dv, ax_mul(t->delta,slope));
+        }
+    }
+    return dv;
+}
+
+int ax_differential(const AxSpan *s, AxSection ref, double v, AxDifferential *out) {
+    if (!out || !unit(v)) return AX_INVALID;
+    int status = resolve(s, ref);
+    if (status != AX_OK) return status;
+    v = material_v(s,v);
+    AxProfile p = profile_at(s,ref.u), du = section_profile(s,ref.u,1);
+    AxDifferential result;
+    status = ax_evaluate(&p,v,&result.position);
+    if (status == AX_OK) status = ax_evaluate(&du,v,&result.du);
+    if (status != AX_OK) return status;
+    result.dv = profile_tangent(&p,v);
+    if (!ax_finite(result.position) || !ax_finite(result.du) || !ax_finite(result.dv))
+        return AX_NUMERIC;
+    *out = result;
+    return AX_OK;
+}
+
+int ax_normal(const AxSpan *s, AxSection ref, double v, AxPoint *out) {
+    if (!out) return AX_INVALID;
+    AxDifferential surface;
+    int status = ax_differential(s,ref,v,&surface);
+    if (status != AX_OK) return status;
+    AxPoint a, b;
+    if (!normalize(surface.du,&a) || !normalize(surface.dv,&b)) return AX_AMBIGUOUS;
+    AxPoint normal = cross(a,b);
+    if (dot(normal,normal) <= DBL_EPSILON) return AX_AMBIGUOUS;
+    return normalize(normal,out) ? AX_OK : AX_NUMERIC;
 }
 
 int ax_read(const AxSpan *s, AxSection ref, AxCurve *out) {

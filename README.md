@@ -1,6 +1,6 @@
 # 3daxiom
 
-**20 December 2026 · M1.5 periodic cylinder editing**
+**20 December 2026 · M2 continuous selection and normal control**
 
 3daxiom aims to make thinking about a three-dimensional object and creating it one continuous act. Neuralese is the proposed thin interface between a multimodal model and an editable spatial world.
 
@@ -17,9 +17,9 @@
 |---|---|
 | [C geometry core](native/axiom.c) and [public API](include/axiom.h) | One surface between corresponding lines, cubics or [framed arcs](SPEC.md#circular-boundaries). Two independent points with local or cubic responses and one whole section at a different station. A point can also retain a projection condition on a finite image guide. |
 | [Session adapter](native/main.c) and [persistence](native/document.c) | Joint contributions, revision-bound observations, [selectable alternatives](SPEC.md#alternatives-and-selective-acceptance) and saved definitions |
-| [CPU inspection](native/view.c) | PNG views, approximate picking, OBJ export and calibrated SVG comparison |
+| [CPU inspection](native/view.c) | PNG views, [continuous pick refinement](SPEC.md#continuous-picks-and-normals), OBJ export and calibrated SVG comparison |
 | [Rust library](src/lib.rs) | Typed interface over the same C geometry. Source written, Rust toolchain unavailable in the build workspace. |
-| Build status | Native library and CLI compiled through [shared cylinders](SPEC.md#shared-cylindrical-base) with [guide-driven radius fitting](SPEC.md#one-time-radius-fit) and [periodic editing](SPEC.md#periodic-cylinder-editing). No runtime verification or performance claims. |
+| Build status | Native library and CLI compiled through continuous picking and normal-guided alignment. No runtime verification or performance claims. |
 
 The archive contains source and build instructions. The native build uses `make` on a Unix host with a C11 compiler, libm and zlib development files. The outputs are `build/3daxiom` and `build/lib3daxiom.a`. The Rust wrapper has its own `Cargo.toml` and `build.rs`. There is no general image reconstruction, curvature solver or physical simulation yet.
 
