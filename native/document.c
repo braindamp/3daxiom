@@ -1,4 +1,5 @@
 #include "document.h"
+#include "design.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -61,7 +62,7 @@ static int write_point(FILE *file, const AxPointDecision *p)
     return 1;
 }
 
-int ax_save(FILE *file, const AxSpan *span)
+static int write_span(FILE *file, const AxSpan *span)
 {
     if (!file || !span || ax_is_preview(span) || ax_validate(span) != AX_OK)
         return 0;
@@ -99,10 +100,15 @@ int ax_save(FILE *file, const AxSpan *span)
         if (r->guide && fprintf(file, "x0 %.17g\ny0 %.17g\nx1 %.17g\ny1 %.17g\n",
                                 r->x0, r->y0, r->x1, r->y1) < 0) return 0;
     }
-    return fputs("end\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
+    return fputs("end\n", file) >= 0;
 }
 
-/* The fixed record count and line limit bound the entire read. Require
+int ax_save(FILE *file, const AxSpan *span)
+{
+    return write_span(file, span) && fflush(file) == 0 && !ferror(file);
+}
+
+/* Each embedded span has a bounded record count and line length. Require
    LF or CRLF even on the last record. Reject embedded NULs and controls. */
 typedef char Line[128];
 
@@ -277,7 +283,7 @@ static int read_reference(FILE *file, AxReference *r)
                          read_values(file, "y1 ", &r->y1, NULL, NULL));
 }
 
-int ax_load(FILE *file, AxSpan *out)
+static int read_span(FILE *file, AxSpan *out)
 {
     AxSpan span = {0};
     Line line;
@@ -327,8 +333,93 @@ int ax_load(FILE *file, AxSpan *out)
             (!tagged && !v6 && span.points[i].mode > AX_MOVE)) return 0;
     if ((tagged || v6 || v5) && !read_reference(file, &span.reference)) return 0;
     if (!read_line(file, line) || strcmp(line, "end") ||
-        fgetc(file) != EOF || ferror(file) || ax_restore(&span) != AX_OK)
+        ax_restore(&span) != AX_OK)
         return 0;
     *out = span;
     return 1;
+}
+
+int ax_load(FILE *file, AxSpan *out)
+{
+    AxSpan span;
+    if (!out || !read_span(file, &span) || fgetc(file) != EOF || ferror(file)) return 0;
+    *out = span;
+    return 1;
+}
+
+static const char design_header[] = "3daxiom design 1 mm";
+
+static int write_occurrence(FILE *file, const AxOccurrence *o)
+{
+    if (fprintf(file, "occurrence %" PRIu64 "\ndefinition %" PRIu64 "\n",
+                o->id, o->definition) < 0 ||
+        !write_vector(file, "x", o->pose.x) || !write_vector(file, "y", o->pose.y) ||
+        !write_vector(file, "z", o->pose.z) ||
+        !write_vector(file, "translation", o->pose.translation) ||
+        fprintf(file, "local_radius %" PRIu32 "\n", o->has_radius) < 0) return 0;
+    return !o->has_radius ||
+        fprintf(file, "radius %.17g\norigin %" PRIu32 "\nsource %" PRIu64 "\n",
+                o->radius, o->origin.kind, o->origin.source) >= 0;
+}
+
+int ax_design_save(FILE *file, const AxDesign *d)
+{
+    if (!file || !d ||
+        fprintf(file, "%s\nid %" PRIu64 "\nrevision %" PRIu64 "\ndefinitions %zu\n",
+                design_header, d->info.id, d->info.revision, d->info.definitions) < 0)
+        return 0;
+    for (size_t i = 0; i < d->info.definitions; ++i)
+        if (!write_span(file, &d->definitions[i])) return 0;
+    if (fprintf(file, "occurrences %zu\n", d->info.occurrences) < 0) return 0;
+    for (size_t i = 0; i < d->info.occurrences; ++i)
+        if (!write_occurrence(file, &d->occurrences[i])) return 0;
+    return fputs("end design\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
+}
+
+static int read_occurrence(FILE *file, AxOccurrence *o)
+{
+    uint64_t present, kind;
+    if (!read_number(file, "occurrence ", &o->id) ||
+        !read_number(file, "definition ", &o->definition) ||
+        !read_vector(file, "x ", &o->pose.x) || !read_vector(file, "y ", &o->pose.y) ||
+        !read_vector(file, "z ", &o->pose.z) ||
+        !read_vector(file, "translation ", &o->pose.translation) ||
+        !read_number(file, "local_radius ", &present) || present > 1) return 0;
+    if (!present) return 1;
+    if (!read_values(file, "radius ", &o->radius, NULL, NULL) ||
+        !read_number(file, "origin ", &kind) || kind > AX_ASSUMPTION ||
+        !read_number(file, "source ", &o->origin.source)) return 0;
+    o->has_radius = 1;
+    o->origin.kind = (uint32_t)kind;
+    return 1;
+}
+
+int ax_design_load(FILE *file, AxDesign **out)
+{
+    Line line;
+    uint64_t count;
+    if (!file || !out || !read_line(file, line) || strcmp(line, design_header)) return 0;
+    AxDesign *d = calloc(1, sizeof *d);
+    if (!d) return 0;
+    if (!read_number(file, "id ", &d->info.id) ||
+        !read_number(file, "revision ", &d->info.revision) ||
+        !read_number(file, "definitions ", &count) || count > SIZE_MAX / sizeof(AxSpan))
+        goto fail;
+    d->info.definitions = (size_t)count;
+    if (count && !(d->definitions = calloc((size_t)count, sizeof(AxSpan)))) goto fail;
+    for (size_t i = 0; i < d->info.definitions; ++i)
+        if (!read_span(file, &d->definitions[i])) goto fail;
+    if (!read_number(file, "occurrences ", &count) || count > SIZE_MAX / sizeof(AxOccurrence))
+        goto fail;
+    d->info.occurrences = (size_t)count;
+    if (count && !(d->occurrences = calloc((size_t)count, sizeof(AxOccurrence)))) goto fail;
+    for (size_t i = 0; i < d->info.occurrences; ++i)
+        if (!read_occurrence(file, &d->occurrences[i])) goto fail;
+    if (!read_line(file, line) || strcmp(line, "end design") ||
+        fgetc(file) != EOF || ferror(file) || ax_design_restore(d) != AX_OK) goto fail;
+    *out = d;
+    return 1;
+fail:
+    ax_design_free(d);
+    return 0;
 }

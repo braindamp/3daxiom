@@ -218,3 +218,60 @@ Start with the existing interval domain. A full turn on a cut span has coinciden
 For a periodic point t and a distinct protected point s on the same station, take z = (v−s) mod 1 and a = (t−s) mod 1. Apply the [interval weight](#specify-the-freedom-once) to z with limits 0 and 1 and station a. The response is one at t and zero at s. Its first two derivatives agree across the cut at s. At the shared station the companion response is its complement. The combined displacement lies on the segment between the two residual vectors. This construction needs permission around the whole ring. Respect narrower grants by restricting the support.
 
 For a lone full-ring decision the evaluator chooses the antipode as the zero of the response. A narrower grant is lifted to an interval containing the canonical station. Evaluate each query on the corresponding turn. Explicit topology distinguishes a closed ring from a cut with coincident endpoints.
+
+## Persistent composition
+
+**20 December 2026 · Architectural decision for step 7 · Shared placement and editing implemented in C. Contextual selection and attachment remain proposed.**
+
+Select one visible spoke. Moving the spoke, changing its design and making one dimension exceptional are three different decisions. The selection supplies the occurrence, definition, material location and observation frame. The author supplies the intended scope. The engine can compute the transformations, affected occurrences and surviving freedoms.
+
+### Own each decision once
+
+Begin with a design containing named definitions and placed occurrences. The first definition type is the existing editable span in its own frame. An occurrence owns its placement, refers to a definition by stable ID and can own individual exceptions. A definition needs no visible occurrence at the origin. Equal shapes alone establish no sharing.
+
+For occurrence i and material address p = (u,v), resolve the authored inputs of definition D with the exceptions Eᵢ. Evaluate the resulting span in definition coordinates, then place it in the design.
+
+    xᵢ(p) = evaluate(resolve(D, Eᵢ), p)
+    Xᵢ(p) = Rᵢ xᵢ(p) + tᵢ
+
+The first placements are proper rigid motions in millimetres. RᵀR = I and det R = 1. Points include translation. Displacements, both material tangents and oriented unit normals rotate by R alone. Material addresses, support intervals, periodicity and radius survive placement. Evaluate an unmodified definition once for identical material queries across its placements.
+
+| Intent through a selection | Retained change | Consequence |
+|---|---|---|
+| Move this occurrence | Its placement | Its local shape stays the same |
+| Edit the definition | One authored input of D | Every occurrence inheriting that input recomputes |
+| Set this radius here | One absolute value in Eᵢ | The other inputs still follow D |
+| Inherit this radius again | Remove that entry from Eᵢ | The current and future values of D apply |
+
+Use the shared cylinder radius as the first exception. Its key is the radius of the defining cylinder, accessible through either rim. An explicit local value equal to today's shared value still changes future behaviour. Releasing it restores inheritance even if no vertex moves. Report this ownership change separately from the geometric extent. Show which occurrences inherit and which are excepted before acceptance. A request to change every occurrence needs explicit authority to replace any exceptions.
+
+Apply the exception **before** computing Keep residuals, frozen Move responses and guide conditions. Preserve all unrelated decisions and protections. Never write an effective span back as the shared definition. In particular a shared edit made through an exceptional occurrence starts from D. An inherited point Move uses the original displacement against each effective base. A local radius change cannot split the two rims, remove a side lock or weaken a cylindrical requirement.
+
+Keep the observation and the write destination separate. The handle binds the design state, occurrence ID, definition ID and material address. A world request is interpreted through the observed occurrence. Only the chosen input is written to its owner. For example, when a future shared point Move is specified by a world destination Y on a freely placed occurrence, store Rᵢᵀ(Y − tᵢ) − Fᵢ(p), where Fᵢ is that occurrence's effective underlying base. Measuring against the unmodified definition would miss the requested position on an exceptional part.
+
+### From a selected point to placement
+
+For a free placement and fixed orientation, putting p at world position Y in one action gives t′ = t + Y − X(p). A shape target expressed in the placed frame can instead be mapped to Rᵀ(Y − t) while the placement is fixed. Storing that value as a definition Keep makes it travel with the part. A continuing world target has different semantics. Keep the target frame explicit.
+
+The first persistent attachment needs only two material references. Let a be the point of the child that must stay on point b of a parent. Keep the child's chosen orientation. Eliminate its translation by substitution.
+
+    Y = X_parent(b)
+    X_child(p) = Y + R_child [x_child(p) − x_child(a)]
+
+The same expression accepts a fixed world Y. The attachment owns translation. Store the references and orientation. Compute translation from the current effective shapes, and share Y at the attachment itself. The point relation leaves rotation free. Retaining the present orientation for display adds no tangency, axis alignment or rotation lock. A one-way attachment lets either shape change without asking the author to recalculate offsets. Evaluate parents before children. Mutual constraints are a separate problem.
+
+### Carry a dimension through a join
+
+For a scalar ρ with fixed rotations and material references, let jᵢ be the [local position coefficient](#from-an-image-mark-to-a-shared-radius) and Jᵢ the world coefficient. For a shared radius, jᵢ is zero wherever a local exception owns that radius. For a free placement Jᵢ = Rᵢ jᵢ. For an attachment,
+
+    J_child(p) = J_parent(b) + R_child [j_child(p) − j_child(a)].
+
+At the join the child's shape contribution cancels exactly. An occurrence with its own radius can still move because its parent moved. Even when the same definition occurs on both sides, the formula counts each dependence once. It remains a finite affine identity while the underlying responses do. This lets a mark on an attached part determine a permitted dimension upstream through the existing guide equation. Recompute the entire affected placement chain for the candidate.
+
+Keep the evidence frame with its owner. An existing span's camera, guide line and world targets remain in that span's original coordinate system when it is used as a part. A design camera Q observing occurrence i sees the local geometry through Q Hᵢ, where Hᵢ is its homogeneous placement. A live design guide must retain the camera and selected occurrence and update the composed projection when the placement changes. A one-time fit may use the current projection only when placement is fixed during the fit. Otherwise use the world coefficient above. Never duplicate one image observation as evidence for every sibling.
+
+### Native implementation sequence
+
+1. **Shared placement and editing.** Add a design owner around the existing span API. Start with free rigid placements, direct material observations, one-shot placement through a selected point, shared radius and height edits, and setting or releasing one occurrence's radius. Resolve effective spans transiently. A design proposal validates the changed definition and all affected effective spans together. Accept once or leave the design intact. Persist definitions once, occurrence IDs, definition references, placements, explicit exceptions and their provenance. Keep standalone V1–V9 loading and editing. Use a separate design envelope with embedded span records.
+2. **Select in context.** Use one inspection camera and depth comparison across occurrences. Keep occurrence identity with the visible triangle. Refine in the selected part's frame by transforming the view through its inverse placement. Bind the resulting handle to the design state, occurrence, definition and material address. Resolve the property owner when an operation is requested. Preview states remain distinct even at the same revision. Reload renews transient states. Stable references survive wherever correspondence survives.
+3. **Attach and propagate.** Add the one-way point relation, persistence of both endpoints and the coefficient above. Show direct shape changes and consequential placement changes separately. Keep repeated placement rules as authored relationships when introduced. A single exception must never require reconstructing an entire family.

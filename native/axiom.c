@@ -1,5 +1,6 @@
 #include "axiom.h"
 #include "vector.h"
+#include "state.h"
 #include <float.h>
 #include <stddef.h>
 #include <stdatomic.h>
@@ -8,14 +9,14 @@
    Reserve the upper bit for read-only candidates. Copies share identity. */
 #define PREVIEW (UINT64_C(1) << 63)
 
-static int identify(AxSpan *s, uint64_t kind) {
+int ax_new_state(uint64_t *state, int preview) {
     static _Atomic uint64_t serial = 0;
     uint64_t n = atomic_load_explicit(&serial, memory_order_relaxed);
     do {
         if (n == PREVIEW-1) return AX_EXHAUSTED;
     } while (!atomic_compare_exchange_weak_explicit(&serial, &n, n+1,
               memory_order_relaxed, memory_order_relaxed));
-    s->state = (n+1) | kind;
+    *state = (n+1) | (preview ? PREVIEW : 0);
     return AX_OK;
 }
 
@@ -26,7 +27,7 @@ int ax_is_preview(const AxSpan *s) {
 int ax_restore(AxSpan *s) {
     if (!s || s->state) return AX_INVALID;
     int status = ax_validate(s);
-    return status == AX_OK ? identify(s, 0) : status;
+    return status == AX_OK ? ax_new_state(&s->state, 0) : status;
 }
 
 const char *ax_error(int status) {
@@ -54,6 +55,7 @@ const char *ax_error(int status) {
     case AX_AMBIGUOUS: return "no unique selection or movement";
     case AX_NONCUBIC:  return "this section requires a continuous profile";
     case AX_EXHAUSTED: return "revision counter exhausted";
+    case AX_MEMORY:    return "unable to allocate design storage";
     default:           return "unknown geometry error";
     }
 }
@@ -737,7 +739,7 @@ static int propose(const AxSpan *s, AxSpan candidate, AxProposal *out) {
     if (s->revision == UINT64_MAX) return AX_EXHAUSTED;
     candidate.revision = s->revision + 1;
     int status = ax_validate(&candidate);
-    if (status == AX_OK) status = identify(&candidate, PREVIEW);
+    if (status == AX_OK) status = ax_new_state(&candidate.state, 1);
     if (status == AX_OK) *out = (AxProposal){*s, candidate};
     return status;
 }
@@ -987,7 +989,7 @@ int ax_contribute(const AxSpan *s, const AxContribution *c, AxProposal *out) {
     }
     if (s) return propose(s, next, out);
     int status = ax_validate(&next);
-    if (status == AX_OK) status = identify(&next, PREVIEW);
+    if (status == AX_OK) status = ax_new_state(&next.state, 1);
     if (status == AX_OK) *out = (AxProposal){.after=next};
     return status;
 }
@@ -1345,7 +1347,7 @@ int ax_accept(AxSpan *s, const AxProposal *proposal) {
         return AX_INVALID;
     int status = ax_validate(next);
     AxSpan accepted = *next;
-    if (status == AX_OK) status = identify(&accepted, 0);
+    if (status == AX_OK) status = ax_new_state(&accepted.state, 0);
     if (status == AX_OK) *s = accepted;
     return status;
 }

@@ -1,6 +1,6 @@
 # 3daxiom · First native surface contract
 
-This is the contract for the first implementation of [observation as control](VISION.md#from-observation-to-control). Its scope is one editable span in a fixed world frame. One identification of a material section serves inspection, creation of a target and revision of that target. The author never has to identify a mesh element.
+This is the contract for the first implementation of [observation as control](VISION.md#from-observation-to-control). An editable span has its own frame. A design can place the same span in several locations. One identification of a material section serves inspection, creation of a target and revision of that target. The author never has to identify a mesh element.
 
 ## What an observation names
 
@@ -155,7 +155,27 @@ The accepted span is a value. An edit creates a proposal holding its source and 
 
 Report invalid input, stale reference, protected property, occupied station, numeric limitation and revision exhaustion separately. An unsupported combination implies nothing about the feasibility of the shape. A surface can be finite and still fold, intersect itself or have no enclosed volume. The engine makes no solid or manufacturing guarantee.
 
+## Shared placement and editing
+
+The [C design API](include/axiom_design.h) groups accepted spans and placed occurrences. Create an empty design with `ax_design_create`. For the first occurrence, pass the accepted span and an `AxOccurrence` with its matching definition ID to `ax_design_add`. For each further placement of that definition, supply NULL for the span and a fresh occurrence ID. IDs are nonzero and unique within each kind. Start with `ax_identity_pose()` or supply three right-handed orthonormal rotation columns and a translation in millimetres.
+
+Use `AxScene` to inspect a design with either NULL or one pending edit. The scene borrows both inputs. `ax_locate` binds an occurrence, its definition and material coordinates to this exact scene state. Read positions with `ax_world_point`, tangents with `ax_world_differential` and oriented normals with `ax_world_normal`. Only positions include translation. `ax_family_points` evaluates the shared point once and returns a position and handle for each occurrence of that definition, accounting for local exceptions.
+
+| Intent through an accepted location | Proposal | What changes |
+|---|---|---|
+| Put this point at a world destination once | `ax_design_move` | Translation of this occurrence, preserving orientation |
+| Replace the rigid placement | `ax_design_pose` | Rotation and translation of this occurrence |
+| Resize the defining cylinder | `ax_shared_radius`, `ax_shared_height` | The shared input, even when selected through an exception |
+| Own this radius locally | `ax_local_radius` | One absolute radius with provenance, leaving height shared |
+| Resume inheritance | `ax_inherit_radius` | Remove the local value and follow the current and future shared radius |
+
+The evaluator applies a local radius before computing retained responses in the definition frame. Keep, Move, guide conditions, side locks and cylinder requirements still apply. A shared height proposal also validates the occurrences with local radii. Use `ax_design_info` and `ax_design_occurrence` to inspect the preview. Effects distinguish a change of owner from a change of effective shape. A local value equal to the shared radius still masks later shared radius edits.
+
+Only `ax_design_accept` changes the design. It advances the revision once and expires previous locations and sibling proposals. Release every proposal with `ax_edit_free`, including after acceptance. Release the design with `ax_design_free`.
+
 ## What crosses a session boundary
+
+[Design persistence](native/document.h) uses a separate `3daxiom design 1 mm` envelope. `ax_design_save` writes each accepted definition once as a V9 span, followed by occurrences with stable IDs, definition references, poses and any explicit radius and origin. `ax_design_load` restores fresh observation states. Standalone span files continue to use `ax_save` and `ax_load`.
 
 Version 9 records periodicity explicitly for cylinders. Versions 1–8 retain their cuts. Rebuild consumers of AxCylinder, AxTerm and AxProfile. Profile terms now expose knot and local response presence independently of their coordinates.
 

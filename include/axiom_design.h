@@ -1,0 +1,80 @@
+#ifndef THREEDAXIOM_DESIGN_H
+#define THREEDAXIOM_DESIGN_H
+
+#include "axiom.h"
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A scene borrows the design and optionally one immutable pending edit.
+   Pass (AxScene){design, NULL} to inspect the accepted state. */
+typedef struct AxDesign AxDesign;
+typedef struct AxDesignEdit AxDesignEdit;
+typedef struct { const AxDesign *design; const AxDesignEdit *edit; } AxScene;
+typedef struct {
+    uint64_t id, revision, state;
+    size_t definitions, occurrences;
+} AxDesignInfo;
+
+/* Columns of a proper rotation followed by world translation in mm. */
+typedef struct { AxPoint x, y, z, translation; } AxPose;
+AxPose ax_identity_pose(void);
+typedef struct {
+    uint64_t id, definition;
+    AxPose pose;
+    double radius; /* absolute local radius only when has_radius is set */
+    AxOrigin origin;
+    uint32_t has_radius;
+} AxOccurrence;
+typedef struct {
+    uint64_t state, occurrence, definition;
+    double u, v;
+} AxLocation;
+
+/* Per-occurrence preview effects. Shape means the effective base changes,
+   even when a retained decision keeps the observed point stationary. */
+enum {
+    AX_ADDED = 1, AX_PLACEMENT_CHANGED = 2, AX_SHAPE_CHANGED = 4,
+    AX_OWNER_CHANGED = 8, AX_RADIUS_MASKED = 16, AX_ORIGIN_CHANGED = 32
+};
+
+int ax_design_create(uint64_t id, AxDesign **out);
+void ax_design_free(AxDesign *design);
+void ax_edit_free(AxDesignEdit *edit);
+int ax_design_info(AxScene scene, AxDesignInfo *out);
+int ax_design_occurrence(AxScene scene, size_t index, AxOccurrence *out,
+                         uint32_t *effects); /* effects optional */
+/* Read the shared definition, including any pending shared edit. */
+int ax_design_definition(AxScene scene, uint64_t id, AxSpan *out);
+int ax_locate(AxScene scene, uint64_t occurrence, double u, double v, AxLocation *out);
+int ax_world_point(AxScene scene, AxLocation at, AxPoint *out);
+/* The same material address on every occurrence of this definition,
+   in occurrence order. The scene occurrence count is sufficient capacity.
+   Use the returned positions and their own handles only on success. */
+typedef struct { AxLocation location; AxPoint position; } AxPlacedPoint;
+int ax_family_points(AxScene scene, AxLocation at, AxPlacedPoint *out,
+                     size_t capacity, size_t *count);
+int ax_world_differential(AxScene scene, AxLocation at, AxDifferential *out);
+int ax_world_normal(AxScene scene, AxLocation at, AxPoint *out);
+
+/* Proposals own just the changed inputs. Free each with ax_edit_free,
+   including after acceptance. IDs are nonzero and unique within each kind.
+   Supply an accepted definition once, then NULL to reuse its ID. */
+int ax_design_add(const AxDesign *design, const AxSpan *definition,
+                  AxOccurrence occurrence, AxDesignEdit **out);
+int ax_design_pose(const AxDesign *design, AxLocation at, AxPose pose, AxDesignEdit **out);
+int ax_design_move(const AxDesign *design, AxLocation at, AxPoint destination,
+                   AxDesignEdit **out);
+int ax_shared_radius(const AxDesign *design, AxLocation at, double radius, AxDesignEdit **out);
+int ax_shared_height(const AxDesign *design, AxLocation at, double height, AxDesignEdit **out);
+int ax_local_radius(const AxDesign *design, AxLocation at, double radius,
+                    AxOrigin origin, AxDesignEdit **out);
+int ax_inherit_radius(const AxDesign *design, AxLocation at, AxDesignEdit **out);
+int ax_design_accept(AxDesign *design, const AxDesignEdit *edit);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
