@@ -1,5 +1,7 @@
 # Neuralese · A thin language for spatial thought
 
+**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.** It connects direct expression, direct neural output and shared spatial cognition.
+
 [Vision](VISION.md) · [Implementation plan](IMPLEMENTATION_PLAN.md) · [Geometry underneath](GEOMETRY.md)
 
 **21 December 2026 · Interaction design · See the [native contract](SPEC.md) for what exists today**

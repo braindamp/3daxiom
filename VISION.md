@@ -1,5 +1,7 @@
 # 3daxiom
 
+**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.** It preserves the two research proposals for making a model’s own spatial state executable.
+
 > We want to make the act of expressing a three-dimensional understanding almost indistinguishable from the act of constructing it.
 
 Imagine an AI looking at a photograph of a wheel. It recognises five instances of the same twisted spoke, each flowing from the hub into the rim. At that instant it already knows something extraordinarily useful about how to build the wheel. **How much of that understanding can we make executable while it is still in that form?**

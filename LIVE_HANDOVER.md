@@ -1,6 +1,8 @@
 # 3daxiom · Live handover
 
-**21 December 2026 · Prediction overlay compiled**
+**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.** Carry both complete records into fresh sessions. Include the document in any handover package.
+
+**22 December 2026 · Direct neural creation is the current focus. Native build through the prediction overlay.**
 
 ## Resume here
 
@@ -12,9 +14,11 @@
 - **Inspection and correction.** Step 8 reaches [progressive comparison](SPEC.md#distinguishing-fits) and labelled predictions on the source image. The engine can suggest where to look next. The author still recognises the feature and supplies image coordinates. Better visual feedback alone does not establish that the initial act of creation became easier.
 - **Build.** The native library and CLI compiled with warnings as errors through the overlay. Runtime behaviour remains unverified. Rust remains uncompiled.
 
-**Next development decision is open.** No new milestone or step 8 subdivision has been agreed. Direct image marking, using a difference between two surfaces as an editable contribution, and extending the [response mathematics](GEOMETRY.md#what-generalises-beyond-this-surface) to more general changes are proposals. Apply the [implementation priorities](IMPLEMENTATION_PLAN.md#choosing-an-increment) when choosing among them or introducing another approach.
+**Current priority.** Establish how an intelligence can originate editable spatial state directly during inference and use it in subsequent reasoning. The [first record](PLANNING_CONTEXT.md#record-one) derives a direct spatial output and connects it to the existing span. The [second record](PLANNING_CONTEXT.md#record-two) derives a field queried through attention. Neither neural connection has been implemented. The choice of architecture remains open. Begin any recommendation from this gap. Direct image marking and further comparison tools remain deferred proposals.
 
 ### Keeping continuity
+
+Every handover must direct the next session to read [both complete records](PLANNING_CONTEXT.md) before any planning. Preserve the original records and append later decisions separately.
 
 Keep this opening current when handing over. Carry forward the settled direction, the work the intelligence can now omit, the translation it still has to perform and the status of the next decision. If an idea is already in the vision, identify what remains to be built. If a decision changes, record what changed and why. Preserve the difference between an idea discussed, a direction agreed and a capability implemented.
 

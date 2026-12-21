@@ -1,5 +1,7 @@
 # 3daxiom implementation plan
 
+**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.**
+
 **21 December 2026 · Agreed milestones · Initial sequence implemented in part through step 8**
 
 [Vision](VISION.md) · [Neuralese](NEURALESE.md) · [Geometric design](GEOMETRY.md) · [Live handover](LIVE_HANDOVER.md) · [Implementation status](#first-implementation-tasks)
@@ -11,6 +13,8 @@ An intelligence should be able to act on a spatial understanding while it still 
 Keep the language *hauchdünn*. Let the model express the decision in the form most readily available to it. Put the burden of maintaining context, constructing geometry and tracing a result back to its controls on the computer.
 
 ## Choosing an increment
+
+**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.** Identify how the work advances direct neural creation or enables a necessary part of that connection. The implementation sequence below records the geometry built so far. Its last step does not set the next priority.
 
 Start from [the settled direction](VISION.md#settled-direction). **Develop Neuralese throughout the build.** Every milestone offers a chance to remove work between understanding and creation. The geometry the engine currently evaluates is one implementation of that exchange.
 

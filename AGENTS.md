@@ -1,5 +1,7 @@
 # Working on 3daxiom
 
+**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.** This applies to every plan or recommendation, including research, architecture, development order and individual implementation choices. Keep both records available in context. After a handover or loss of context, read them again before planning. Include this requirement and the document in every handover.
+
 Start with [the settled direction](VISION.md#settled-direction) and [the current state and standing instructions](LIVE_HANDOVER.md#resume-here). Carry both into fresh sessions and handovers. The latest feature describes where implementation stopped. The user’s current request determines the work.
 
 When choosing work, apply [the implementation priorities](IMPLEMENTATION_PLAN.md#choosing-an-increment). Identify what the intelligence already understands, what it still has to translate or invent, and which work the engine can remove. Include creation from imagination as well as inspection and correction. Build the enabling path first.

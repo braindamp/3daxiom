@@ -1,5 +1,7 @@
 # 3daxiom
 
+**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.**
+
 > **The ultimate objective is no distance between understanding and existence.**
 
 3daxiom aims to let intelligence think and create in the same editable spatial world. **Neuralese** is the two-way interface we are developing. Wherever possible, the representation the intelligence uses to understand or imagine a form should already be executable.
