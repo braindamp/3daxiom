@@ -33,7 +33,7 @@ int ax_restore(AxSpan *s) {
 const char *ax_error(int status) {
     switch (status) {
     case AX_OK:        return "ok";
-    case AX_NO_EFFECT: return "changing this radius cannot move the selected point";
+    case AX_NO_EFFECT: return "changing this dimension cannot move the selected point";
     case AX_CYLINDRICAL: return "the result must stay cylindrical. Edit the shared dimensions or change cylinder mode";
     case AX_REPLACE:   return "explicit replacement required for a retained decision or wider permission";
     case AX_DEPENDENCY:return "the selected relationship needs its original camera and guide";
@@ -1057,40 +1057,78 @@ int ax_radius(const AxSpan *s, AxSection observed, double radius, AxProposal *ou
     return propose(s, next, out);
 }
 
-int ax_radius_response(const AxSpan *s, AxSection point, double v,
-                       AxSection owner, AxRadiusResponse *out) {
-    if (!out || !unit(v)) return AX_INVALID;
-    int side;
-    int status = radius_owner(s, owner, &side);
-    if (status == AX_OK) status = resolve(s, point);
-    if (status != AX_OK) return status;
-
-    /* Apply the same linear section evaluator to coefficients of delta r.
-       Only the selected arc has unit radius coefficient. All translations,
-       height, fixed targets and frozen displacements have zero coefficient.
-       This is a vector field, never an editable or persisted span. */
-    AxSpan field = {.region=s->region, .mode=s->mode};
-    field.cylinder.mode = s->cylinder.mode;
-    field.cylinder.periodic = s->cylinder.periodic;
-    field.forms[side] = s->forms[side];
-    field.forms[side].centre = (AxPoint){0};
-    field.forms[side].radius = 1;
+/* The completion operator is linear in base geometry for fixed material
+   addresses, supports and decisions. Fixed targets and frozen offsets have
+   zero coefficient. Preserve even zero rows that stop another response. */
+static int response_at(const AxSpan *s, AxSpan *field, double u, double v, AxPoint *out) {
+    field->region = s->region;
+    field->mode = s->mode;
+    field->cylinder.periodic = s->cylinder.periodic;
     for (int i = 0; i < AX_POINTS && s->points[i].mode; ++i) {
         const AxPointDecision *p = s->points+i;
-        /* A fixed guide and its fixed world line determine a fixed point.
-           Preserve even a zero Move row because it can stop another basis. */
-        field.points[i] = (AxPointDecision){
+        field->points[i] = (AxPointDecision){
             .u=p->u, .v=p->v, .response=p->response,
             .mode=p->mode == AX_MOVE ? AX_MOVE : AX_KEEP
         };
     }
-    AxProfile profile = profile_at(&field, point.u);
+    AxProfile profile = profile_at(field,u);
     AxPoint j;
-    status = ax_evaluate(&profile, v, &j);
+    int status = ax_evaluate(&profile,v,&j);
     if (status != AX_OK) return status;
     if (!ax_finite(j)) return AX_NUMERIC;
-    *out = (AxRadiusResponse){j, s->forms[side].radius};
+    *out = j;
     return AX_OK;
+}
+
+int ax_cylinder_response(const AxSpan *s, AxSection point, double v,
+                         AxCylinderResponse *out) {
+    if (!out || !unit(v)) return AX_INVALID;
+    int status = resolve(s,point);
+    if (status != AX_OK) return status;
+    if (!s->cylinder.mode) return AX_INVALID;
+
+    /* For the unit cylinder in its own frame, (cos t, sin t, u)
+       carries both derivatives. Completion acts component by component,
+       so x,y remain radial coefficients and z remains the axial one. */
+    AxForm rim = s->forms[0];
+    AxPoint j;
+    int fixed = s->mode == AX_KEEP;
+    for (int i = 0; i < AX_POINTS && s->points[i].mode; ++i)
+        fixed |= s->points[i].mode != AX_MOVE;
+    if (!fixed) {
+        /* Fixed offsets leave the base coefficients unchanged. */
+        double cm1, sn;
+        phase(fabs(rim.turns)*v,&cm1,&sn);
+        j = (AxPoint){1+cm1,rim.turns < 0 ? -sn : sn,point.u};
+    } else {
+        AxSpan field = {.cylinder={.mode=AX_CYLINDER_BASE,.height=1}};
+        field.forms[0] = (AxForm){.kind=AX_ARC,.radius=1,.turns=rim.turns,
+                                  .start={1,0,0},.normal={0,0,1}};
+        status = response_at(s,&field,point.u,v,&j);
+        if (status != AX_OK) return status;
+    }
+    AxPoint tangent = cross(rim.normal,rim.start);
+    out->radius = ax_add(ax_mul(rim.start,j.x),ax_mul(tangent,j.y));
+    out->height = ax_mul(rim.normal,j.z);
+    return AX_OK;
+}
+
+int ax_radius_response(const AxSpan *s, AxSection point, double v,
+                       AxSection owner, AxRadiusResponse *out) {
+    if (!out || !unit(v)) return AX_INVALID;
+    int side;
+    int status = radius_owner(s,owner,&side);
+    if (status == AX_OK) status = resolve(s,point);
+    if (status != AX_OK) return status;
+    AxSpan field = {0};
+    field.cylinder.mode = s->cylinder.mode;
+    field.forms[side] = s->forms[side];
+    field.forms[side].centre = (AxPoint){0};
+    field.forms[side].radius = 1;
+    AxPoint j;
+    status = response_at(s,&field,point.u,v,&j);
+    if (status == AX_OK) *out = (AxRadiusResponse){j,s->forms[side].radius};
+    return status;
 }
 
 int ax_height(const AxSpan *s, AxSection observed, double height, AxProposal *out) {

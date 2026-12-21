@@ -41,6 +41,9 @@ typedef struct {
     Camera camera;
     AxDesign *design;
     AxDesignEdit *edit;
+    AxGuideFit *fits;
+    size_t fit_count;
+    uint64_t fit_serial, selected_fit; /* selected edits belong to fits */
     Shot *design_views, *edit_views;
 } Session;
 
@@ -75,7 +78,8 @@ static const char help[] =
     " | design attach CHILD PARENT | design detach CHILD | design orient HANDLE (AXIS_XYZ)x3"
     " | design camera IMAGE W H Qx12 | design guide ID X0 Y0 X1 Y1"
     " | design project HANDLE | design compare FILE.svg [SOURCE.png]"
-    " | design radius-response POINT OWNER | design fit-radius POINT [OWNER]"
+    " | design fits POINT | design use-fit ID"
+    " | design radius-response|height-response POINT OWNER | design fit-radius|fit-height POINT [OWNER]"
     " | design move HANDLE X Y Z | design pose HANDLE X Y Z (AXIS_XYZ)x3"
     " | design shared-radius|shared-height HANDLE VALUE | design local-radius HANDLE R [from KIND ID]"
     " | design inherit-radius HANDLE | design accept|discard";
@@ -1256,7 +1260,7 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
     if (scene.edit) printf(" preview read_only");
     else {
         printf(" control orient %s",link.parent ? "detach" : "move pose attach");
-        if (ref.guide && (def.cylinder.mode || link.parent)) printf(" fit-radius");
+        if (ref.guide && (def.cylinder.mode || link.parent)) printf(" fits fit-radius fit-height");
         if (def.cylinder.mode) {
             printf(" shared-radius shared-height local-radius");
             if (owner.has_radius) printf(" inherit-radius");
@@ -1324,6 +1328,68 @@ static const char *design_projection(const Session *s, AxLocation at, const char
     return NULL;
 }
 
+static void clear_fits(Session *s)
+{
+    ax_free_fits(s->fits,s->fit_count);
+    s->fits = NULL;
+    s->fit_count = 0;
+    s->selected_fit = 0;
+}
+
+static const char *offer_fits(Session *s, AxLocation at, const char *token)
+{
+    AxGuideFit *fits;
+    size_t count;
+    int rc = ax_design_fits(s->design,at,&fits,&count);
+    if (rc != AX_OK) return core_error(rc);
+    if (count > UINT64_MAX-s->fit_serial) {
+        ax_free_fits(fits,count);
+        return "proposal_limit";
+    }
+    clear_fits(s);
+    s->fits = fits;
+    s->fit_count = count;
+    printf("ok design fits %s count %zu",token,count);
+    for (size_t i = 0; i < count; ++i) {
+        const AxGuideFit *fit = &fits[i];
+        AxScene preview = {s->design,fit->edit};
+        AxDesignInfo info;
+        ax_design_info(preview,&info);
+        size_t shapes = 0, placements = 0;
+        for (size_t j = 0; j < info.occurrences; ++j) {
+            AxOccurrence o;
+            uint32_t effects;
+            ax_design_occurrence(preview,j,&o,&effects);
+            if (effects & AX_SHAPE_CHANGED) ++shapes;
+            if (effects & AX_PLACEMENT_CHANGED) ++placements;
+        }
+        AxPixel start, hit;
+        ax_fit_pixels(fit->edit,&start,&hit);
+        printf(" fit %" PRIu64 " definition %" PRIu64 " shared-%s %.17g to %.17g"
+               " pixel %.17g %.17g shapes %zu placements %zu",
+               ++s->fit_serial,fit->owner.definition,
+               fit->dimension == AX_SHARED_RADIUS ? "radius" : "height",
+               fit->current,fit->proposed,hit.x,hit.y,shapes,placements);
+    }
+    puts(" visibility unknown");
+    return NULL;
+}
+
+static const char *use_fit(Session *s, const char *token)
+{
+    if (s->edit && !s->selected_fit) return "proposal_pending";
+    uint64_t id;
+    if (!integer(token,&id) || id > s->fit_serial || s->fit_serial-id >= s->fit_count)
+        return "unknown_fit";
+    if (s->selected_fit != id) {
+        clear_views(s->edit_views);
+        s->edit_views = NULL;
+        s->selected_fit = id;
+        s->edit = s->fits[s->fit_count-1-(s->fit_serial-id)].edit;
+    }
+    return design_info((AxScene){s->design,s->edit},"proposal");
+}
+
 static const char *design_control(Session *s, int n, char **a)
 {
     if (n < 2) return "syntax";
@@ -1333,7 +1399,8 @@ static const char *design_control(Session *s, int n, char **a)
     const char *cmd = a[0];
     int rc;
     if (!strcmp(cmd,"project") && n == 2) return design_projection(s,at,a[1]);
-    if ((!strcmp(cmd,"normal") && n == 2) || (!strcmp(cmd,"radius-response") && n == 3)) {
+    if ((!strcmp(cmd,"normal") && n == 2) ||
+        ((!strcmp(cmd,"radius-response") || !strcmp(cmd,"height-response")) && n == 3)) {
         AxScene scene = {s->design,NULL};
         AxDesignInfo info;
         rc = ax_design_info(scene,&info);
@@ -1348,22 +1415,29 @@ static const char *design_control(Session *s, int n, char **a)
         } else {
             const Observation *owner = handle(s,a[2]);
             if (!owner || !owner->location.state) return "unknown_handle";
-            AxRadiusResponse response;
-            rc = ax_world_radius_response(scene,at,owner->location,&response);
+            AxCylinderResponse response;
+            AxSpan def;
+            rc = ax_world_cylinder_response(scene,at,owner->location,&response);
+            if (rc == AX_OK) rc = ax_design_definition(scene,owner->location.definition,&def);
             if (rc != AX_OK) return core_error(rc);
-            printf("ok design radius-response %s definition %" PRIu64 " shared-radius %.17g per_mm",
-                   a[1],owner->location.definition,response.radius);
-            print_point(response.per_mm);
+            int height = !strcmp(cmd,"height-response");
+            printf("ok design %s %s definition %" PRIu64 " shared-%s %.17g per_mm",
+                   cmd,a[1],def.id,height ? "height" : "radius",
+                   height ? def.cylinder.height : def.forms[0].radius);
+            print_point(height ? response.height : response.radius);
         }
         putchar('\n');
         return NULL;
     }
     if (s->edit) return "proposal_pending";
     double value;
-    if (!strcmp(cmd,"fit-radius") && (n == 2 || n == 3)) {
+    if (!strcmp(cmd,"fits") && n == 2) return offer_fits(s,at,a[1]);
+    if ((!strcmp(cmd,"fit-radius") || !strcmp(cmd,"fit-height")) && (n == 2 || n == 3)) {
         const Observation *owner = n == 3 ? handle(s,a[2]) : h;
         if (!owner || !owner->location.state) return "unknown_handle";
-        rc = ax_design_fit_radius(s->design,at,owner->location,&s->edit);
+        rc = !strcmp(cmd,"fit-height") ?
+             ax_design_fit_height(s->design,at,owner->location,&s->edit) :
+             ax_design_fit_radius(s->design,at,owner->location,&s->edit);
     } else if (!strcmp(cmd,"attach") && n == 3) {
         const Observation *parent = handle(s,a[2]);
         if (!parent || !parent->location.state) return "unknown_handle";
@@ -1450,6 +1524,7 @@ static const char *design_command(Session *s, int n, char **a)
         return NULL;
     }
     if (scene.edit) return "inspection_required";
+    if (!strcmp(cmd,"use-fit") && n == 2) return use_fit(s,a[1]);
     if (!strcmp(cmd,"camera") || !strcmp(cmd,"guide")) {
         if (s->edit) return "proposal_pending";
         AxReference ref;
@@ -1474,8 +1549,9 @@ static const char *design_command(Session *s, int n, char **a)
         }
         clear_views(s->edit_views);
         s->edit_views = NULL;
-        ax_edit_free(s->edit);
+        if (!s->selected_fit) ax_edit_free(s->edit);
         s->edit = NULL;
+        clear_fits(s);
         AxDesignInfo info;
         int rc = ax_design_info(scene,&info);
         if (rc != AX_OK) return core_error(rc);
@@ -1600,7 +1676,8 @@ int main(int argc, char **argv)
     }
     clear_views(s.design_views);
     clear_views(s.edit_views);
-    ax_edit_free(s.edit);
+    if (!s.selected_fit) ax_edit_free(s.edit);
+    clear_fits(&s);
     ax_design_free(s.design);
     clear_views(s.views);
     while (s.choices) drop_choice(&s.choices);

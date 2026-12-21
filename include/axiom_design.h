@@ -61,8 +61,10 @@ int ax_locate(AxScene scene, uint64_t occurrence, double u, double v, AxLocation
 /* Resolve the selected placement and its local decisions directly. */
 int ax_occurrence_at(AxScene scene, AxLocation at, AxOccurrence *out);
 int ax_design_attachment(AxScene scene, uint64_t child, AxAttachment *out);
-/* World motion in mm per mm of the owner's shared cylinder radius.
+/* World motion in mm per mm of shared cylinder radius or signed height.
    Includes every occurrence along the chain, including repeated definitions. */
+int ax_world_cylinder_response(AxScene scene, AxLocation at, AxLocation owner,
+                               AxCylinderResponse *out);
 int ax_world_radius_response(AxScene scene, AxLocation at, AxLocation owner,
                              AxRadiusResponse *out);
 /* The scene owns one world camera and optional finite guide. A zero
@@ -79,8 +81,9 @@ int ax_family_points(AxScene scene, AxLocation at, AxPlacedPoint *out,
 int ax_world_differential(AxScene scene, AxLocation at, AxDifferential *out);
 int ax_world_normal(AxScene scene, AxLocation at, AxPoint *out);
 
-/* Proposals own the changed inputs and resolved joins. Free each with ax_edit_free,
-   including after acceptance. IDs are nonzero and unique within each kind.
+/* Proposals own the changed inputs and resolved joins. Free individually
+   returned edits with ax_edit_free, including after acceptance.
+   IDs are nonzero and unique within each kind.
    Supply an accepted definition once, then NULL to reuse its ID. */
 int ax_design_add(const AxDesign *design, const AxSpan *definition,
                   AxOccurrence occurrence, AxDesignEdit **out);
@@ -95,10 +98,25 @@ int ax_design_pose(const AxDesign *design, AxLocation at, AxPose pose, AxDesignE
 int ax_design_move(const AxDesign *design, AxLocation at, AxPoint destination,
                    AxDesignEdit **out);
 int ax_design_reference(const AxDesign *design, AxReference reference, AxDesignEdit **out);
-/* Fit the selected point once by editing only the owner's shared radius.
+/* Fit the selected point once by editing the owner's shared radius or height.
    The owner may be a different occurrence anywhere along the chain. */
 int ax_design_fit_radius(const AxDesign *design, AxLocation point, AxLocation owner,
                          AxDesignEdit **out);
+int ax_design_fit_height(const AxDesign *design, AxLocation point, AxLocation owner,
+                         AxDesignEdit **out);
+enum { AX_SHARED_RADIUS, AX_SHARED_HEIGHT };
+typedef struct {
+    AxLocation owner;
+    uint32_t dimension;
+    double current, proposed;
+    AxPoint per_mm;
+    AxDesignEdit *edit;
+} AxGuideFit;
+/* One validated, nontrivial edit per feasible shared input. The returned
+   list owns its edits. Inspect or accept one directly before freeing the list.
+   AX_OK with count zero means no single shared input offered a fit. */
+int ax_design_fits(const AxDesign *design, AxLocation point, AxGuideFit **out, size_t *count);
+void ax_free_fits(AxGuideFit *fits, size_t count);
 /* Returns 1 for a fit proposal. Both pixels refer to the same material
    address in the design image. No live correspondence is retained. */
 int ax_fit_pixels(const AxDesignEdit *edit, AxPixel *before, AxPixel *after);

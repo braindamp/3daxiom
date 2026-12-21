@@ -111,6 +111,10 @@ int ax_radius(const AxSpan *span, AxSection observed, double radius, AxProposal 
 typedef struct { AxPoint per_mm; double radius; } AxRadiusResponse;
 int ax_radius_response(const AxSpan *span, AxSection point, double v,
                        AxSection owner, AxRadiusResponse *out);
+/* Position per mm of shared radius and signed height, evaluated together. */
+typedef struct { AxPoint radius, height; } AxCylinderResponse;
+int ax_cylinder_response(const AxSpan *span, AxSection point, double v,
+                         AxCylinderResponse *out);
 /* One-time fit to the calibrated segment. Only the radius is proposed. */
 int ax_fit_radius(const AxSpan *span, AxSection point, double v,
                   AxSection owner, AxProposal *out);

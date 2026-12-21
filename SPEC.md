@@ -208,7 +208,7 @@ Accepting expires both sets of views and handles. Discarding leaves the accepted
 
 Use `design orient HANDLE (AXIS_XYZ)x3` to change the three world axes while preserving the join. Use `design detach HANDLE` to keep the current placement and free the translation for move or pose edits. These operations follow the usual proposal and acceptance rules.
 
-`design radius-response POINT OWNER` reports the world displacement vector per millimetre of the owner’s shared cylinder radius. Both handles must belong to the same scene state. A local exception masks the direct radius change while allowing movement through a parent. See [the derivation](GEOMETRY.md#carry-a-dimension-through-a-join).
+`design radius-response POINT OWNER` reports the world displacement vector per millimetre of the owner’s shared cylinder radius. `design height-response POINT OWNER` gives the corresponding vector for signed height. `ax_world_cylinder_response` returns both vectors. Both handles must belong to the same scene state. A local exception masks the direct radius change while allowing movement through a parent. See [the derivation](GEOMETRY.md#carry-a-dimension-through-a-join).
 
 The C equivalents are `ax_design_attach`, `ax_design_orient`, `ax_design_detach` and `ax_world_radius_response`. Read the endpoints and current join position with `ax_design_attachment`. Rebuild clients for the attachment count added to `AxDesignInfo`.
 
@@ -216,11 +216,15 @@ The C equivalents are `ax_design_attach`, `ax_design_orient`, `ax_design_detach`
 
 A design owns one calibrated world camera and an optional finite guide. Each definition keeps its own local camera and guide. Supply `design camera IMAGE W H Qx12` using the existing row-major pinhole convention, then `design guide ID X0 Y0 X1 Y1`. Accept each proposal before selecting points. Read the matrix with `design camera` or `design inspect camera`.
 
-Use `design fit-radius POINT [OWNER]` to bring a selected material point onto the guide once. Both handles belong to the accepted design. OWNER selects the defining cylinder and defaults to POINT. The [world radius response](GEOMETRY.md#carry-a-dimension-through-a-join) includes motion through attachments. The engine solves for the shared radius, recomputes the assembly and checks that the projected point lands on the finite segment at positive depth. The proposal reports both pixels, their distances to the guide and the affected parts. Acceptance changes only the shared radius. Later edits remain free of this correspondence.
+With no pending design edit, `design fits POINT` finds single changes that bring an accepted material point onto the finite guide. It considers shared cylinder radii and signed heights along the attachment chain. Repeated occurrences contribute to one result per definition and dimension. Each proposed value must change the input, respect protections and put the recomputed point on the segment at positive depth. A zero count leaves combinations of changes unexplored.
+
+Each fit lists its ID, definition, dimension, old and new values, projected pixel and counts of changed shapes and placements. Use `design use-fit ID` to preview one or switch between them. Compare or inspect the preview before `design accept` or `design discard`. Either action clears the list, as does a successful replacement query. C clients call `ax_design_fits`, inspect or accept a returned edit directly and release the entire list with `ax_free_fits`.
+
+Use `design fit-radius POINT [OWNER]` to bring a selected material point onto the guide once. Both handles belong to the accepted design. OWNER selects the defining cylinder and defaults to POINT. The [world radius response](GEOMETRY.md#carry-a-dimension-through-a-join) includes motion through attachments. The engine solves for the shared radius, recomputes the assembly and checks that the projected point lands on the finite segment at positive depth. The proposal reports both pixels, their distances to the guide and the affected parts. Acceptance changes only the shared radius. The same procedure with `design fit-height POINT [OWNER]` changes only the nonzero signed height. Later edits remain free of this correspondence.
 
 `design project HANDLE` compares the same material address before and after a proposal through one camera. `design compare FILE.svg [SOURCE.png]` overlays accepted geometry in blue and changed or added parts in orange. Circles mark the selected point before and after a fit. The caller supplies the optional original PNG at the calibrated size. Wireframes and projected points do not establish visibility.
 
-C clients use `ax_design_reference`, `ax_scene_reference`, `ax_design_project`, `ax_design_fit_radius`, `ax_fit_pixels` and `ax_compare_scene`.
+C clients use `ax_design_reference`, `ax_scene_reference`, `ax_design_project`, `ax_design_fit_radius`, `ax_design_fit_height`, `ax_fit_pixels` and `ax_compare_scene`.
 
 ## Calibrated image selection
 

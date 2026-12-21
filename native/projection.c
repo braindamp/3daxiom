@@ -47,18 +47,13 @@ int ax_project(const AxReference *r, AxPoint p, AxPixel *out) {
     return AX_OK;
 }
 
-/* Preserve the scale of a parameterised direction. A world intersection
-   uses step*dir, while the parameter itself changes by step/scale. */
-static int guide_step(const AxReference *r, AxPoint p, AxPoint d, AxGuideStep *out) {
-    if (!ax_finite(d)) return AX_INVALID;
+/* One observed point and one guide define one plane equation for all
+   possible controls, independent of how many placements contribute. */
+int ax_guide_plane(const AxReference *r, AxPoint p, AxGuideStep *out) {
     AxPixel start;
     int status = ax_project(r, p, &start);
     if (status != AX_OK) return status;
     if (!r->guide) return AX_NO_GUIDE;
-    double m = fmax(fabs(d.x), fmax(fabs(d.y), fabs(d.z)));
-    long double scale = m ? m : 1;
-    long double dir[3] = {d.x/scale, d.y/scale, d.z/scale};
-
     /* The image line g passes through both marks. Q^T g is the plane
        through their rays. Scale the line by its length in pixels. */
     long double dx = (long double)r->x1-r->x0, dy = (long double)r->y1-r->y0;
@@ -71,17 +66,30 @@ static int guide_step(const AxReference *r, AxPoint p, AxPoint d, AxGuideStep *o
         plane[j] = dx*(r->q[1][j]-(long double)r->y0*r->q[2][j])
                  - dy*(r->q[0][j]-(long double)r->x0*r->q[2][j]);
     long double n = hypotl(plane[0], hypotl(plane[1], plane[2]));
-    long double speed = plane[0]*dir[0]+plane[1]*dir[1]+plane[2]*dir[2];
     long double gap = plane[0]*p.x+plane[1]*p.y+plane[2]*p.z+plane[3];
-    if (!(n > 0) || !isfinite(n) || !isfinite(speed) || !isfinite(gap)) return AX_NUMERIC;
+    if (!(n > 0) || !isfinite(n) || !isfinite(gap)) return AX_NUMERIC;
+    *out = (AxGuideStep){.dx=dx,.dy=dy,.length=length,.start=start,.norm=n,.gap=gap,
+                         .normal={plane[0],plane[1],plane[2]}};
+    return AX_OK;
+}
+
+typedef struct { long double dir[3], scale, step; } GuideMotion;
+
+static int guide_motion(const AxGuideStep *g, AxPoint d, GuideMotion *out) {
+    if (!ax_finite(d)) return AX_INVALID;
+    double m = fmax(fabs(d.x), fmax(fabs(d.y), fabs(d.z)));
+    long double scale = m ? m : 1;
+    long double dir[3] = {d.x/scale, d.y/scale, d.z/scale};
+
+    long double speed = g->normal[0]*dir[0]+g->normal[1]*dir[1]+g->normal[2]*dir[2];
+    if (!isfinite(speed)) return AX_NUMERIC;
     if (speed == 0) {
-        if (gap == 0) return AX_AMBIGUOUS;
+        if (g->gap == 0) return AX_AMBIGUOUS;
         return m ? AX_PARALLEL : AX_NO_EFFECT;
     }
-    if (fabsl(speed) <= sqrt(DBL_EPSILON)*n*hypotl(dir[0],hypotl(dir[1],dir[2])))
+    if (fabsl(speed) <= sqrt(DBL_EPSILON)*g->norm*hypotl(dir[0],hypotl(dir[1],dir[2])))
         return AX_NUMERIC;
-    *out = (AxGuideStep){.dx=dx,.dy=dy,.length=length,.dir={dir[0],dir[1],dir[2]},
-                         .scale=scale,.step=-gap/speed,.start=start};
+    *out = (GuideMotion){{dir[0],dir[1],dir[2]},scale,-g->gap/speed};
     return AX_OK;
 }
 
@@ -105,9 +113,11 @@ int ax_check_segment(const AxReference *r, AxPoint result, AxGuideStep *g) {
 int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
     if (!out || (!d.x && !d.y && !d.z)) return AX_INVALID;
     AxGuideStep g;
-    int status = guide_step(r, p, d, &g);
+    GuideMotion m;
+    int status = ax_guide_plane(r,p,&g);
+    if (status == AX_OK) status = guide_motion(&g,d,&m);
     if (status != AX_OK) return status;
-    long double x = p.x+g.step*g.dir[0], y = p.y+g.step*g.dir[1], z = p.z+g.step*g.dir[2];
+    long double x = p.x+m.step*m.dir[0], y = p.y+m.step*m.dir[1], z = p.z+m.step*m.dir[2];
     if (!(fabsl(x) <= DBL_MAX && fabsl(y) <= DBL_MAX && fabsl(z) <= DBL_MAX))
         return AX_NUMERIC;
     AxPoint result = {(double)x, (double)y, (double)z};
@@ -116,14 +126,15 @@ int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
     return status;
 }
 
-int ax_radius_on_guide(const AxReference *ref, AxPoint position,
-                       AxRadiusResponse response, AxGuideStep *step, double *out) {
-    int status = guide_step(ref,position,response.per_mm,step);
+int ax_dimension_on_guide(const AxGuideStep *guide, AxPoint per_mm, double current,
+                          int signed_value, double *out) {
+    GuideMotion m;
+    int status = guide_motion(guide,per_mm,&m);
     if (status != AX_OK) return status;
-    long double radius = response.radius + step->step/step->scale;
-    if (radius <= 0) return AX_INVALID;
-    if (!(radius <= DBL_MAX) || (double)radius == 0) return AX_NUMERIC;
-    *out = (double)radius;
+    long double value = current + m.step/m.scale;
+    if (!value || (!signed_value && value < 0)) return AX_INVALID;
+    if (!(fabsl(value) <= DBL_MAX) || (double)value == 0) return AX_NUMERIC;
+    *out = (double)value;
     return AX_OK;
 }
 
@@ -139,7 +150,9 @@ int ax_fit_radius(const AxSpan *s, AxSection point, double v,
     if (status != AX_OK) return status;
     AxGuideStep g;
     double radius;
-    status = ax_radius_on_guide(&s->reference,p,response,&g,&radius);
+    status = ax_guide_plane(&s->reference,p,&g);
+    if (status == AX_OK)
+        status = ax_dimension_on_guide(&g,response.per_mm,response.radius,0,&radius);
     if (status != AX_OK) return status;
 
     /* Re-evaluate the actual proposal with the rounded radius, all retained

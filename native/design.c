@@ -457,41 +457,82 @@ int ax_world_normal(AxScene scene, AxLocation at, AxPoint *out) {
     return status;
 }
 
-int ax_world_radius_response(AxScene scene, AxLocation at, AxLocation owner,
-                             AxRadiusResponse *out) {
-    if (!out) return AX_INVALID;
-    const AxOccurrence *o;
-    const AxSpan *s, *source;
-    int status = resolve(scene,owner,&o,&source);
-    if (status != AX_OK) return status;
-    if (!source->cylinder.mode) return AX_INVALID;
-    status = resolve(scene,at,&o,&s);
-    if (status != AX_OK) return status;
+static void inputs(const AxSpan *s, AxLocation owner, AxGuideFit *pair) {
+    pair[0] = (AxGuideFit){.owner=owner,.dimension=AX_SHARED_RADIUS,.current=s->forms[0].radius};
+    pair[1] = (AxGuideFit){.owner=owner,.dimension=AX_SHARED_HEIGHT,.current=s->cylinder.height};
+}
 
-    /* Expand the point relation up to the free root. A local exception
-       cancels only this part's term. Its parent can still carry motion. */
-    AxPoint sum = {0};
-    double u = at.u, v = at.v;
+/* Walk from the selected point to the free root once. Each definition
+   contributes two columns, even when it occurs on both sides of a join.
+   With a specified owner the caller seeds exactly one pair. */
+static int trace_inputs(AxScene scene, AxLocation at, uint64_t only,
+                        AxGuideFit *rows, size_t *used) {
+    const AxOccurrence *o;
+    const AxSpan *s;
+    int status = resolve(scene,at,&o,&s);
+    if (status != AX_OK) return status;
     for (;;) {
         const AxAttachment *link = joint(scene,o->id);
-        if (o->definition == source->id && !o->has_radius &&
-            !(link && u == link->u && v == link->v)) {
-            AxRadiusResponse p, anchor = {0};
-            AxSection ref = section(source,u);
-            status = ax_radius_response(source,ref,v,ref,&p);
+        if (s->cylinder.mode && (!only || only == s->id) &&
+            !(link && at.u == link->u && at.v == link->v)) {
+            size_t i = 0;
+            while (i < *used && rows[i].owner.definition != s->id) i += 2;
+            if (i == *used) {
+                inputs(s,at,rows+i);
+                *used += 2;
+            }
+            AxCylinderResponse p, anchor = {0};
+            status = ax_cylinder_response(s,section(s,at.u),at.v,&p);
             if (status == AX_OK && link)
-                status = ax_radius_response(source,section(source,link->u),link->v,ref,&anchor);
+                status = ax_cylinder_response(s,section(s,link->u),link->v,&anchor);
             if (status != AX_OK) return status;
-            sum = ax_add(sum,rotate(o->pose,ax_sub(p.per_mm,anchor.per_mm)));
+            /* An exception masks radius only. Height and parent motion
+               still apply. The effective radius drops out of both fields. */
+            if (!o->has_radius) {
+                AxPoint radial = rotate(o->pose,ax_sub(p.radius,anchor.radius));
+                rows[i].per_mm = ax_add(rows[i].per_mm,radial);
+                if (!only) rows[i].owner = at;
+            }
+            AxPoint axial = rotate(o->pose,ax_sub(p.height,anchor.height));
+            rows[i+1].per_mm = ax_add(rows[i+1].per_mm,axial);
         }
         if (!link) break;
         o = occurrence(scene,link->parent);
-        u = link->parent_u;
-        v = link->parent_v;
+        s = definition(scene,o->definition);
+        at = (AxLocation){at.state,o->id,s->id,link->parent_u,link->parent_v};
     }
-    if (!ax_finite(sum)) return AX_NUMERIC;
-    *out = (AxRadiusResponse){sum,source->forms[0].radius};
+    for (size_t i = 0; i < *used; ++i)
+        if (!ax_finite(rows[i].per_mm)) return AX_NUMERIC;
     return AX_OK;
+}
+
+static int owner_inputs(AxScene scene, AxLocation at, AxLocation owner, AxGuideFit pair[2]) {
+    const AxOccurrence *o;
+    const AxSpan *s;
+    int status = resolve(scene,owner,&o,&s);
+    if (status != AX_OK) return status;
+    if (!s->cylinder.mode) return AX_INVALID;
+    inputs(s,owner,pair);
+    size_t used = 2;
+    return trace_inputs(scene,at,owner.definition,pair,&used);
+}
+
+int ax_world_cylinder_response(AxScene scene, AxLocation at, AxLocation owner,
+                               AxCylinderResponse *out) {
+    if (!out) return AX_INVALID;
+    AxGuideFit pair[2];
+    int status = owner_inputs(scene,at,owner,pair);
+    if (status == AX_OK) *out = (AxCylinderResponse){pair[0].per_mm,pair[1].per_mm};
+    return status;
+}
+
+int ax_world_radius_response(AxScene scene, AxLocation at, AxLocation owner,
+                             AxRadiusResponse *out) {
+    if (!out) return AX_INVALID;
+    AxGuideFit pair[2];
+    int status = owner_inputs(scene,at,owner,pair);
+    if (status == AX_OK) *out = (AxRadiusResponse){pair[0].per_mm,pair[0].current};
+    return status;
 }
 
 static int preview_joins(const AxDesign *d, AxDesignEdit *edit, const AxAttachment *add) {
@@ -665,38 +706,97 @@ int ax_shared_radius(const AxDesign *d, AxLocation at, double value, AxDesignEdi
     return dimension(d,at,value,RADIUS,out);
 }
 
-int ax_design_fit_radius(const AxDesign *d, AxLocation point, AxLocation owner,
-                         AxDesignEdit **out) {
-    if (!d || !out) return AX_INVALID;
-    AxScene accepted = {d,NULL};
-    AxRadiusResponse response;
-    int status = ax_world_radius_response(accepted,point,owner,&response);
-    if (status != AX_OK) return status;
+static int point_guide(const AxDesign *d, AxLocation point, AxGuideStep *guide) {
     AxPoint world;
-    status = ax_world_point(accepted,point,&world);
+    int status = ax_world_point((AxScene){d,NULL},point,&world);
     if (status != AX_OK) return status;
-    AxGuideStep step;
-    double radius;
-    status = ax_radius_on_guide(&d->reference,world,response,&step,&radius);
-    if (status != AX_OK) return status;
+    return ax_guide_plane(&d->reference,world,guide);
+}
 
-    /* Only the shared dimension changes. Revisit the same material point
-       after the ordinary edit has resolved all dependent placements. */
+/* Re-evaluate the exact edit through the ordinary proposal path. This
+   includes protections, masked inputs and all consequential placements. */
+static int fit_input(const AxDesign *d, AxLocation point, AxGuideStep *guide,
+                     AxGuideFit *fit, int omit_unchanged) {
+    int height = fit->dimension == AX_SHARED_HEIGHT;
+    int status = ax_dimension_on_guide(guide,fit->per_mm,fit->current,height,&fit->proposed);
+    if (status != AX_OK) return status;
+    if (omit_unchanged && fit->proposed == fit->current) return AX_NO_EFFECT;
     AxDesignEdit *edit;
-    status = ax_shared_radius(d,owner,radius,&edit);
+    status = dimension(d,fit->owner,fit->proposed,height ? HEIGHT : RADIUS,&edit);
     if (status != AX_OK) return status;
     AxScene preview = {d,edit};
     AxLocation candidate;
+    AxPoint world;
     status = ax_locate(preview,point.occurrence,point.u,point.v,&candidate);
     if (status == AX_OK) status = ax_world_point(preview,candidate,&world);
-    if (status == AX_OK) status = ax_check_segment(&d->reference,world,&step);
+    if (status == AX_OK) status = ax_check_segment(&d->reference,world,guide);
     if (status != AX_OK) {
         ax_edit_free(edit);
         return status;
     }
-    edit->start = step.start;
-    edit->hit = step.hit;
-    *out = edit;
+    edit->start = guide->start;
+    edit->hit = guide->hit;
+    fit->edit = edit;
+    return AX_OK;
+}
+
+static int fit_owner(const AxDesign *d, AxLocation point, AxLocation owner,
+                     uint32_t input, AxDesignEdit **out) {
+    if (!d || !out) return AX_INVALID;
+    AxGuideFit pair[2];
+    AxGuideStep guide;
+    int status = owner_inputs((AxScene){d,NULL},point,owner,pair);
+    if (status == AX_OK) status = point_guide(d,point,&guide);
+    if (status == AX_OK) status = fit_input(d,point,&guide,&pair[input],0);
+    if (status == AX_OK) *out = pair[input].edit;
+    return status;
+}
+
+int ax_design_fit_radius(const AxDesign *d, AxLocation point, AxLocation owner,
+                         AxDesignEdit **out) {
+    return fit_owner(d,point,owner,AX_SHARED_RADIUS,out);
+}
+
+int ax_design_fit_height(const AxDesign *d, AxLocation point, AxLocation owner,
+                         AxDesignEdit **out) {
+    return fit_owner(d,point,owner,AX_SHARED_HEIGHT,out);
+}
+
+void ax_free_fits(AxGuideFit *fits, size_t count) {
+    for (size_t i = 0; i < count; ++i) ax_edit_free(fits[i].edit);
+    free(fits);
+}
+
+int ax_design_fits(const AxDesign *d, AxLocation point, AxGuideFit **out, size_t *count) {
+    if (!d || !out || !count) return AX_INVALID;
+    AxGuideStep guide;
+    int status = point_guide(d,point,&guide);
+    if (status != AX_OK) return status;
+    size_t limit = d->info.attachments + 1;
+    if (limit > d->info.definitions) limit = d->info.definitions;
+    AxGuideFit *rows = calloc(limit,2*sizeof *rows);
+    if (!rows) return AX_MEMORY;
+    size_t used = 0, offered = 0;
+    status = trace_inputs((AxScene){d,NULL},point,0,rows,&used);
+    if (status != AX_OK) {
+        free(rows);
+        return status;
+    }
+    for (size_t i = 0; i < used; ++i) {
+        if (same_vector(rows[i].per_mm,(AxPoint){0})) continue;
+        status = fit_input(d,point,&guide,rows+i,1);
+        if (status == AX_MEMORY || status == AX_EXHAUSTED) {
+            ax_free_fits(rows,offered);
+            return status;
+        }
+        if (status == AX_OK) rows[offered++] = rows[i];
+    }
+    if (!offered) {
+        free(rows);
+        rows = NULL;
+    }
+    *out = rows;
+    *count = offered;
     return AX_OK;
 }
 

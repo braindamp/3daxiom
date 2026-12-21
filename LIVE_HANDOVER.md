@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**21 December 2026 · Calibrated image selection compiled**
+**21 December 2026 · Shared dimension choices compiled**
 
 ## Resume here
 
@@ -46,7 +46,11 @@ Rebuild C clients for the added attachment count in `AxDesignInfo`. Runtime beha
 
 **Calibrated image selection.** `design image-pick X Y` and `design inspect image-pick X Y` use the design camera directly. Supply continuous undistorted source coordinates as in `design guide`. Pixel (i,j) has centre (i+0.5,j+0.5). [The viewer](native/view.c) solves the two ray equations on each sampled triangle before perspective division. It selects the nearest positive depth and refines the material address against the continuous surface. `ax_pick_image` returns the existing `AxScenePick`. Accepted handles support immediate editing, including `design fit-radius`. Preview handles are read-only. The CLI separates the pick discrepancy from the guide gap. The hit predicts sampled model visibility only. No image content is interpreted, no correspondence is asserted and no prior render is needed.
 
-**Proposed next on High** — expose which shared dimensions can move an observed point towards a marked guide. Use the existing attachment chain and analytic response to identify the relevant owners directly from the selection. Let the author choose the permitted change.
+**Shared dimension choices.** `design fits POINT` traces a selected material point to the free root. It combines [radius and signed height responses](GEOMETRY.md#carry-a-dimension-through-a-join) by definition, solves each input separately and checks the actual proposed assembly against the finite guide. Each alternative reports the dimension, value change, projected hit and affected shape and placement counts. `design use-fit ID` switches between prepared previews. Only `design accept` changes the design. Acceptance or discard clears the list. The C list returned by `ax_design_fits` owns its edits until `ax_free_fits`. Explicit `design fit-height POINT [OWNER]` and `design height-response POINT OWNER` complement the radius commands.
+
+**Build status.** The C library and CLI compiled with warnings as errors. No runtime tests. The Rust wrapper remains uncompiled.
+
+**Proposed next on High** — use the prepared fits to show where they predict different image positions for a second material point. This begins [active perception](IMPLEMENTATION_PLAN.md#m3--composition-and-reasoning) using the existing camera and evidence.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 
