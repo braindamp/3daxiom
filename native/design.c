@@ -16,6 +16,7 @@ struct AxDesignEdit {
     AxOccurrence occurrence;
     AxReference reference;
     AxPixel start, hit; /* transient evidence for a one-time fit */
+    AxLocation fitted;
     size_t count;
     AxAttachment *joins;
     int has_definition;
@@ -736,6 +737,7 @@ static int fit_input(const AxDesign *d, AxLocation point, AxGuideStep *guide,
     }
     edit->start = guide->start;
     edit->hit = guide->hit;
+    edit->fitted = point;
     fit->edit = edit;
     return AX_OK;
 }
@@ -805,6 +807,135 @@ int ax_fit_pixels(const AxDesignEdit *edit, AxPixel *before, AxPixel *after) {
     *before = edit->start;
     *after = edit->hit;
     return 1;
+}
+
+/* A fit changes one definition and possibly several placements. Resolve
+   those dependencies once per occurrence, outside the material samples. */
+typedef struct {
+    const AxAttachment *link;
+    const AxSpan *changed;
+    double station;
+    AxProfile profile;
+    AxPixel pixel;
+} FitView;
+
+static int compare_point(const AxReference *ref, const AxOccurrence *o, const AxSpan *base,
+                         AxLocation at, size_t index, FitView *views, size_t count,
+                         AxFitComparison *best, AxPixel *pixels) {
+    AxPoint shared = {0};
+    int have_shared = 0;
+    for (size_t i = 0; i < count; ++i) {
+        FitView *view = views+i;
+        AxPoint local;
+        if (!view->changed && have_shared) local = shared;
+        else {
+            if (view->station != at.u) {
+                AxSpan scratch;
+                const AxSpan *s = effective(view->changed ? view->changed : base,o,&scratch);
+                int rc = ax_profile(s,section(s,at.u),&view->profile);
+                if (rc != AX_OK) return rc;
+                view->station = at.u;
+            }
+            int rc = ax_evaluate(&view->profile,at.v,&local);
+            if (rc != AX_OK) return rc;
+            if (!view->changed) {
+                shared = local;
+                have_shared = 1;
+            }
+        }
+        AxPoint world = placed(o,view->link,local);
+        int rc = ax_project(ref,world,&view->pixel);
+        if (rc == AX_BEHIND) return AX_OK;
+        if (rc != AX_OK) return rc;
+        AxPixel p = view->pixel;
+        if (p.x < 0 || p.x > ref->width || p.y < 0 || p.y > ref->height) return AX_OK;
+    }
+
+    AxFitComparison here = {.point=at,.candidate=index,.min_px=DBL_MAX};
+    for (size_t i = 1; i < count; ++i) {
+        AxPixel a = views[i].pixel;
+        for (size_t j = 0; j < i; ++j) {
+            AxPixel b = views[j].pixel;
+            double gap = hypot(a.x-b.x,a.y-b.y);
+            if (gap < best->min_px) return AX_OK;
+            if (gap < here.min_px) {
+                here.min_px = gap;
+                here.closest[0] = j;
+                here.closest[1] = i;
+            }
+            if (gap > here.max_px) here.max_px = gap;
+        }
+    }
+    if (best->point.state && here.min_px == best->min_px && here.max_px <= best->max_px)
+        return AX_OK;
+    *best = here;
+    for (size_t i = 0; i < count; ++i) pixels[i] = views[i].pixel;
+    return AX_OK;
+}
+
+int ax_distinguish_fits(const AxDesign *d, const AxGuideFit *fits, size_t count,
+                        const AxLocation *points, size_t npoints,
+                        AxFitComparison *out, AxPixel *pixels) {
+    if (!d || !fits || count < 2 || (npoints && !points) || !out || !pixels)
+        return AX_INVALID;
+    for (size_t i = 0; i < count; ++i) {
+        const AxDesignEdit *edit = fits[i].edit;
+        if (!edit || !edit->fitted.state) return AX_INVALID;
+        if (edit->source != d->info.state) return AX_STALE;
+    }
+    FitView *views = calloc(count,sizeof *views);
+    if (!views) return AX_MEMORY;
+    AxScene accepted = {d,NULL};
+    AxFitComparison best = {0};
+    int rc = AX_OK;
+    size_t limit = npoints ? npoints : d->info.occurrences;
+    for (size_t k = 0; k < limit && rc == AX_OK; ++k) {
+        const AxOccurrence *o;
+        const AxSpan *s;
+        if (npoints) {
+            rc = resolve(accepted,points[k],&o,&s);
+            if (rc != AX_OK) break;
+        } else {
+            o = d->occurrences+k;
+            s = definition(accepted,o->definition);
+        }
+        const AxAttachment *link = joint(accepted,o->id);
+        int affected = 0;
+        for (size_t i = 0; i < count; ++i) {
+            AxScene scene = {d,fits[i].edit};
+            views[i].station = -1;
+            views[i].link = joint(scene,o->id);
+            views[i].changed = shape_changed(scene,o) ? scene.edit->definition : NULL;
+            if (views[i].changed || (link && !same_vector(link->world,views[i].link->world)))
+                affected = 1;
+        }
+        if (npoints) {
+            rc = compare_point(&d->reference,o,s,points[k],k,views,count,&best,pixels);
+            continue;
+        }
+        if (!affected) continue;
+
+        /* Prefer retained addresses on ties. The remaining probes cover
+           both rims, the middle and any independently decided section. */
+        struct Address { double u,v; } probes[1+AX_POINTS+4*5];
+        size_t n = 0;
+        if (link) probes[n++] = (struct Address){link->u,link->v};
+        for (int i = 0; i < AX_POINTS && s->points[i].mode; ++i)
+            probes[n++] = (struct Address){s->points[i].u.station,s->points[i].v};
+        double stations[] = {0,1,0.5,s->region.station};
+        for (int i = 0; i < (s->mode ? 4 : 3); ++i)
+            for (int j = 0; j < (s->cylinder.periodic ? 4 : 5); ++j)
+                probes[n++] = (struct Address){stations[i],j*0.25};
+        AxLocation seed = fits[0].edit->fitted;
+        for (size_t i = 0; i < n && rc == AX_OK; ++i) {
+            AxLocation at = {d->info.state,o->id,s->id,probes[i].u,probes[i].v};
+            if (at.occurrence == seed.occurrence && at.u == seed.u && at.v == seed.v) continue;
+            rc = compare_point(&d->reference,o,s,at,SIZE_MAX,views,count,&best,pixels);
+        }
+    }
+    free(views);
+    if (rc == AX_OK) *out = best;
+    return rc;
 }
 
 int ax_shared_height(const AxDesign *d, AxLocation at, double value, AxDesignEdit **out) {

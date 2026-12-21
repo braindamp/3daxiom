@@ -141,6 +141,12 @@ State which freedoms the calculation covers. A fixed completion rule can make a 
 
 For nonlinear properties, derivatives describe local sensitivity. At a feasible regular point, directions in the nullspace of the protection Jacobian preserve those equalities to first order. Evaluate the requested property's derivative along those directions. A finite step can still violate a protection, change visibility or cross an active bound. Re-evaluate the actual conditions before accepting the result. A failed local solve cannot by itself prove a global conflict.
 
+### Distinguish prepared fits in one image
+
+For each candidate material address p, project the same occurrence and parameters through each prepared assembly i to obtain yᵢ(p). Keep candidates with every prediction in the calibrated frame at positive depth. Choose the largest minimum pairwise pixel distance, breaking ties by the largest maximum pairwise distance. The minimum measures how far apart the hardest pair is. The maximum can still reveal a difference when some alternatives coincide.
+
+For a supplied Euclidean error bound ε, a minimum strictly above 2ε makes the closed prediction discs disjoint. At most one fit can then agree with a mark within ε. Compare the mark with every prediction directly, including when the discs overlap. This conclusion assumes the same material point is identified and the camera is fixed. It establishes neither visibility nor correctness of any fit. Automatic selection ranks a finite sample of the affected parts.
+
 ## What survives evaluation
 
 Keep the references, correspondence, base definition, targets, allowed region, rule and protected properties. The derived differences and sampled vertices can be discarded. Evaluate a recalculated target from the underlying base and current inputs. Repeatedly adding corrections to an already modified mesh would turn a persistent design into a history-dependent approximation.

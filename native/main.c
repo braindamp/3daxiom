@@ -44,6 +44,8 @@ typedef struct {
     AxGuideFit *fits;
     size_t fit_count;
     uint64_t fit_serial, selected_fit; /* selected edits belong to fits */
+    AxLocation predicted;
+    AxPixel *predictions; /* latest comparison, in fit order */
     Shot *design_views, *edit_views;
 } Session;
 
@@ -78,7 +80,8 @@ static const char help[] =
     " | design attach CHILD PARENT | design detach CHILD | design orient HANDLE (AXIS_XYZ)x3"
     " | design camera IMAGE W H Qx12 | design guide ID X0 Y0 X1 Y1"
     " | design project HANDLE | design compare FILE.svg [SOURCE.png]"
-    " | design fits POINT | design use-fit ID"
+    " | design fits POINT | design distinguish [POINT ...] | design match POINT X Y TOL_PX"
+    " | design use-fit ID"
     " | design radius-response|height-response POINT OWNER | design fit-radius|fit-height POINT [OWNER]"
     " | design move HANDLE X Y Z | design pose HANDLE X Y Z (AXIS_XYZ)x3"
     " | design shared-radius|shared-height HANDLE VALUE | design local-radius HANDLE R [from KIND ID]"
@@ -1330,6 +1333,8 @@ static const char *design_projection(const Session *s, AxLocation at, const char
 
 static void clear_fits(Session *s)
 {
+    free(s->predictions);
+    s->predictions = NULL;
     ax_free_fits(s->fits,s->fit_count);
     s->fits = NULL;
     s->fit_count = 0;
@@ -1372,6 +1377,84 @@ static const char *offer_fits(Session *s, AxLocation at, const char *token)
                fit->current,fit->proposed,hit.x,hit.y,shapes,placements);
     }
     puts(" visibility unknown");
+    return NULL;
+}
+
+static const char *distinguish_fits(Session *s, int n, char **a)
+{
+    if (s->edit && !s->selected_fit) return "proposal_pending";
+    if (s->fit_count < 2) return "two_fits_required";
+    if (!n && s->serial == UINT64_MAX) return "handle_limit";
+    AxLocation points[MAX_ARGS];
+    for (int i = 0; i < n; ++i) {
+        const Observation *h = handle(s,a[i]);
+        if (!h || !h->location.state) return "unknown_handle";
+        points[i] = h->location;
+    }
+    AxReference ref;
+    int rc = ax_scene_reference((AxScene){s->design,NULL},&ref);
+    if (rc != AX_OK) return core_error(rc);
+    AxPixel *pixels = calloc(s->fit_count,sizeof *pixels);
+    if (!pixels) return core_error(AX_MEMORY);
+    AxFitComparison result;
+    rc = ax_distinguish_fits(s->design,s->fits,s->fit_count,n ? points : NULL,n,&result,pixels);
+    if (rc != AX_OK) {
+        free(pixels);
+        return core_error(rc);
+    }
+    printf("ok design distinguish %s image %" PRIu64,n ? "supplied" : "sampled",ref.image);
+    AxLocation at = result.point;
+    free(s->predictions);
+    s->predicted = at;
+    s->predictions = at.state ? pixels : NULL;
+    if (!at.state) {
+        free(pixels);
+        puts(" no_common_projection");
+    } else {
+        if (n) printf(" point %s",a[result.candidate]);
+        else {
+            s->observations[s->serial % HANDLES] = (Observation){.location=at};
+            printf(" point @%" PRIu64,++s->serial);
+        }
+        uint64_t first = s->fit_serial-s->fit_count+1;
+        printf(" occurrence %" PRIu64 " definition %" PRIu64 " u %.17g v %.17g"
+               " min_px %.17g max_px %.17g closest %" PRIu64 " %" PRIu64,
+               at.occurrence,at.definition,at.u,at.v,result.min_px,result.max_px,
+               first+result.closest[0],first+result.closest[1]);
+        for (size_t i = 0; i < s->fit_count; ++i)
+            printf(" fit %" PRIu64 " pixel %.17g %.17g",first+i,pixels[i].x,pixels[i].y);
+        puts(" visibility unknown");
+    }
+    return NULL;
+}
+
+/* The author supplies the correspondence and uncertainty. Compare directly
+   with the displayed predictions, leaving all alternatives available. */
+static const char *match_mark(const Session *s, char **a)
+{
+    const Observation *h = handle(s,a[1]);
+    if (!h || !h->location.state) return "unknown_handle";
+    AxLocation at = h->location, p = s->predicted;
+    if (!s->predictions || at.state != p.state || at.occurrence != p.occurrence ||
+        at.u != p.u || at.v != p.v) return "distinguish_point_first";
+    AxReference ref;
+    int rc = ax_scene_reference((AxScene){s->design,NULL},&ref);
+    if (rc != AX_OK) return core_error(rc);
+    double x,y,tol;
+    if (!number(a[2],&x) || !number(a[3],&y) ||
+        x < 0 || x > ref.width || y < 0 || y > ref.height) return "invalid_pixel";
+    if (!number(a[4],&tol) || tol < 0) return "invalid_tolerance";
+    printf("ok design match %s image %" PRIu64 " source_xy %.17g %.17g tolerance_px %.17g",
+           a[1],ref.image,x,y,tol);
+    size_t matches = 0;
+    for (size_t i = 0; i < s->fit_count; ++i) {
+        AxPixel pixel = s->predictions[i];
+        double gap = hypot(pixel.x-x,pixel.y-y);
+        if (gap <= tol) ++matches;
+        printf(" fit %" PRIu64 " gap_px %.17g %s",s->fit_serial-s->fit_count+1+i,
+               gap,gap <= tol ? "within" : "outside");
+    }
+    printf(" matches %zu visibility unknown\n",matches);
     return NULL;
 }
 
@@ -1524,6 +1607,8 @@ static const char *design_command(Session *s, int n, char **a)
         return NULL;
     }
     if (scene.edit) return "inspection_required";
+    if (!strcmp(cmd,"distinguish")) return distinguish_fits(s,n-1,a+1);
+    if (!strcmp(cmd,"match") && n == 5) return match_mark(s,a);
     if (!strcmp(cmd,"use-fit") && n == 2) return use_fit(s,a[1]);
     if (!strcmp(cmd,"camera") || !strcmp(cmd,"guide")) {
         if (s->edit) return "proposal_pending";

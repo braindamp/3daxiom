@@ -117,6 +117,20 @@ typedef struct {
    AX_OK with count zero means no single shared input offered a fit. */
 int ax_design_fits(const AxDesign *design, AxLocation point, AxGuideFit **out, size_t *count);
 void ax_free_fits(AxGuideFit *fits, size_t count);
+/* Compare at least two prepared fits in their common image. Supply accepted
+   addresses, or zero addresses to sample affected parts beyond the fitted
+   point. Maximise the closest pair's pixel distance, then the widest pair's.
+   The caller provides one pixel per fit in list order. A zero point.state on
+   success means no candidate projected inside every frame. Visibility unknown. */
+typedef struct {
+    AxLocation point;
+    size_t candidate; /* supplied index, or SIZE_MAX for automatic selection */
+    size_t closest[2]; /* zero-based fit indices */
+    double min_px, max_px;
+} AxFitComparison;
+int ax_distinguish_fits(const AxDesign *design, const AxGuideFit *fits, size_t count,
+                        const AxLocation *points, size_t npoints,
+                        AxFitComparison *out, AxPixel *pixels);
 /* Returns 1 for a fit proposal. Both pixels refer to the same material
    address in the design image. No live correspondence is retained. */
 int ax_fit_pixels(const AxDesignEdit *edit, AxPixel *before, AxPixel *after);

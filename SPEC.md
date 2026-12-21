@@ -226,6 +226,16 @@ Use `design fit-radius POINT [OWNER]` to bring a selected material point onto th
 
 C clients use `ax_design_reference`, `ax_scene_reference`, `ax_design_project`, `ax_design_fit_radius`, `ax_design_fit_height`, `ax_fit_pixels` and `ax_compare_scene`.
 
+## Distinguishing fits
+
+After `design fits` returns at least two alternatives, `design distinguish` searches affected occurrences for another material point. It samples attachment anchors, retained point decisions and quarter intervals along the two boundaries, middle section and any retained section. The original fitted address is excluded. Use `design distinguish POINT ...` to search only supplied accepted handles, or give one handle to inspect that exact address. Both forms work while previewing a fit.
+
+Each candidate must project at positive depth inside the calibrated image for every fit. The [ranking rule](GEOMETRY.md#distinguish-prepared-fits-in-one-image) maximises the distance between the closest predictions (`min_px`), then the widest separation (`max_px`). The first candidate wins a remaining tie. The reply identifies the closest fit IDs, each predicted pixel and the accepted handle. Automatic selection samples a finite set and returns a new editable handle. `no_common_projection` means no candidate qualified. A zero minimum means some predictions coincide.
+
+Use `design match POINT X Y TOL_PX` with the latest comparison's accepted address, continuous source coordinates and a nonnegative pixel tolerance. Each fit reports its Euclidean distance and whether it lies within the inclusive tolerance. The caller supplies the correspondence. Visibility remains unknown. Repeating the command compares a fresh mark against the same cached predictions. No mark is retained, no fit is eliminated and the selected preview stays unchanged. A successful new comparison replaces the predictions. Clearing the fits releases them.
+
+C clients supply `ax_distinguish_fits` with a prepared list, accepted locations (zero locations for automatic selection), an `AxFitComparison` and space for one `AxPixel` per fit. A zero result point state on success indicates no common projection. Otherwise the pixels follow fit order and the closest pair uses zero-based indices.
+
 ## Calibrated image selection
 
 After accepting a design camera, use `design image-pick X Y` to obtain an editable material point directly from the calibrated image coordinates. Use `design inspect image-pick X Y` for a read-only preview handle. Both accept continuous, undistorted source coordinates with the origin at the top left corner. Pixel (i,j) has centre (i+0.5,j+0.5). Coordinates from `design project` can be used directly. No prior render or PNG is required.
