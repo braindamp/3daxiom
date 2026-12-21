@@ -1,8 +1,10 @@
 # 3daxiom
 
-**21 December 2026 · Use each image observation to choose what to inspect next**
+> **The ultimate objective is no distance between understanding and existence.**
 
-3daxiom aims to make thinking about a three-dimensional object and creating it one continuous act. Neuralese is the proposed thin interface between a multimodal model and an editable spatial world.
+3daxiom aims to let intelligence think and create in the same editable spatial world. **Neuralese** is the two-way interface we are developing. Wherever possible, the representation the intelligence uses to understand or imagine a form should already be executable.
+
+Start with [the settled direction](VISION.md#settled-direction) and [the live handover](LIVE_HANDOVER.md#resume-here). The geometry engine, command interface and visual tools implement parts of this ambition. The most direct way for a model to express an unfamiliar form remains open.
 
 ## Four founding principles
 
@@ -12,6 +14,8 @@
 4. **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.** A computed completion can change when a new fact arrives.
 
 ## What exists
+
+**21 December 2026** · Native progress through comparison of predicted image positions.
 
 | Area | State at handover |
 |---|---|
@@ -26,7 +30,7 @@ The archive contains source and build instructions. The native build uses `make`
 
 ## Resume in a fresh session
 
-Read [LIVE_HANDOVER.md](LIVE_HANDOVER.md#resume-here) first for standing instructions. [VISION.md](VISION.md#think-and-create-in-unison) explains the ambition. [NEURALESE.md](NEURALESE.md) describes the interaction. [SPEC.md](SPEC.md) covers the narrow implemented contract. [GEOMETRY.md](GEOMETRY.md) includes further derivations. [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md#first-implementation-tasks) gives the build sequence.
+[Neuralese](NEURALESE.md) describes the exchange. [The implementation plan](IMPLEMENTATION_PLAN.md#choosing-an-increment) explains how to choose work. [SPEC.md](SPEC.md) covers the implemented contract and [GEOMETRY.md](GEOMETRY.md) the underlying mathematics.
 
 **First integrated interaction.** Select two points in an inspection view. With the calibrated source and mark in place, `align` can move one onto the guide while holding the other. Compare the projected wireframes, then revise the guide, the correspondence or either point. Visibility remains unknown. Inspect alternatives and adopt one property in a fresh proposal.
 

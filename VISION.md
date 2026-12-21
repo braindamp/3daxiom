@@ -8,7 +8,7 @@ Now imagine the AI looking at the result. It can see that the spoke meets the ri
 
 These two questions define 3daxiom. **The innovation we are pursuing is the interface between intelligence and geometry.** We call its two-way language **Neuralese**.
 
-When resuming this work, start with [the loop](#1-returning-to-the-original-objective), check ideas against [the measure of success](#8-how-will-we-know-whether-we-have-achieved-neuralese) and continue [the first-principles investigation](#9-what-to-work-out-next-from-first-principles). The examples explore meaning. Notation, algorithms and implementation remain open.
+## Settled direction
 
 **Our objective is to minimise the distance between what intelligence understands and what it can make computationally real, while extending its ability to understand, investigate and refine that reality.**
 
@@ -17,6 +17,18 @@ When resuming this work, start with [the loop](#1-returning-to-the-original-obje
 Our continuing task is to shorten that distance in two ways. **Translation** asks how many times an intelligence must recast what it understands before the engine can act on it. **Implementation** asks how many construction steps and calculations the engine needs to make that understanding real. For the wheel, can the model express the repeated spoke directly? Can the engine then compute its shape once and reuse it in all five places?
 
 If models gain more direct access to their own internal representations, we may be able to eliminate further translations, explicit instructions and even some construction calculations. Keep asking which steps can disappear. Neuralese and the engine itself should both become *hauchdünn*, retaining only what is needed to turn understanding into precise, persistent, editable computational reality.
+
+**Wherever possible, let the intelligence reason with the very representation the engine can execute.** This is the direction behind the [four founding principles](README.md#four-founding-principles). It has guided the project from the beginning. Which representations best achieve it remains an open research question.
+
+When the intelligence imagines the wheel, it may already understand that the five spokes share a design before it knows the profile of even one. That relationship should be able to exist, guide further thought and govern the emerging wheel immediately. If the intelligence later recognises the right transition in a proposed spoke, that recognition should be usable directly too. Neither act should require it to devise a construction history.
+
+**Creation from imagination has equal standing with reconstruction from evidence.** Ask what the intelligence must still invent before it can see a first realisation. Then ask what it must reconstruct to change what it sees. Progress on the return journey can leave the entire outward journey untouched.
+
+Neuralese is the name for this two-way capability. Its most direct expression may be a reference, a relationship, a visual contribution or an equation. Human language, mathematical notation and modelling commands are optional ways of conveying understanding. An engine that needs equations can often derive them itself. A future model might learn spatial representations that the engine can evaluate directly. We have no basis for assuming access to such a representation today.
+
+The aim of [learning from feedback](#learning-to-anticipate-the-result) is to improve the next act of creation. A shorter path between a spatial decision and its visible consequence may help intelligence learn what that decision will look like, even in an unfamiliar object. Whether this reduces corrective work is an open question.
+
+**On resuming development**, take this direction as the starting point. Use [the current handover](LIVE_HANDOVER.md#resume-here) to find what remains difficult and [the implementation priorities](IMPLEMENTATION_PLAN.md#choosing-an-increment) to judge proposed work. The examples below explore possible ways to realise the vision.
 
 ## Think and create in unison
 
@@ -360,7 +372,7 @@ The strongest result would be that **as the world grows more complex, the work o
 
 ## 9. What to work out next, from first principles
 
-**Design the exchange before designing the machinery.** For the next investigation, put implementation languages, storage, rendering algorithms and the choice of geometry kernel aside. Bring in a car, a track or an organic form when it can expose a weakness in our thinking.
+**Design the exchange before designing the machinery.** When a new spatial intention is hard to express, set implementation languages, storage, rendering algorithms and the choice of geometry kernel aside long enough to identify the missing meaning. Bring in a car, a track or an organic form when it can expose a weakness in our thinking.
 
 Start with a blank page. Suppose the intelligence and the computer already share a world. One of them has just understood something new. What, exactly, needs to cross the boundary for the other to make use of it?
 

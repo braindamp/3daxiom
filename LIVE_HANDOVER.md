@@ -4,7 +4,31 @@
 
 ## Resume here
 
-Start with [the short handover](README.md), then read [the vision](VISION.md#think-and-create-in-unison), [Neuralese](NEURALESE.md) and [the implementation status](IMPLEMENTATION_PLAN.md#first-implementation-tasks). The source on main is the starting point. The original comparison-first plan is superseded.
+**Start from [the settled direction](VISION.md#settled-direction).** The ultimate objective is no distance between understanding and existence. Wherever possible, let intelligence think with the spatial representation the engine executes. This is the original purpose of Neuralese. The [four founding principles](README.md#four-founding-principles) stand. The best way to realise them remains open.
+
+### Current position
+
+- **Creation.** The author can contribute several facts together, retain independent point decisions and leave the engine to complete surrounding geometry. The first span still needs two corresponding boundaries or a supported cylindrical definition. An intelligence that imagines the interior form first may have to invent a construction before it can see it.
+- **Inspection and correction.** Step 8 reaches [progressive comparison](SPEC.md#distinguishing-fits) and labelled predictions on the source image. The engine can suggest where to look next. The author still recognises the feature and supplies image coordinates. Better visual feedback alone does not establish that the initial act of creation became easier.
+- **Build.** The native library and CLI compiled with warnings as errors through the overlay. Runtime behaviour remains unverified. Rust remains uncompiled.
+
+**Next development decision is open.** No new milestone or step 8 subdivision has been agreed. Direct image marking, using a difference between two surfaces as an editable contribution, and extending the [response mathematics](GEOMETRY.md#what-generalises-beyond-this-surface) to more general changes are proposals. Apply the [implementation priorities](IMPLEMENTATION_PLAN.md#choosing-an-increment) when choosing among them or introducing another approach.
+
+### Keeping continuity
+
+Keep this opening current when handing over. Carry forward the settled direction, the work the intelligence can now omit, the translation it still has to perform and the status of the next decision. If an idea is already in the vision, identify what remains to be built. If a decision changes, record what changed and why. Preserve the difference between an idea discussed, a direction agreed and a capability implemented.
+
+### Standing instructions
+
+- **No resource management in the product design.** Do not shape the model around available hardware, budget computation or implement adaptive detail. The user’s request to conserve development credits applies to how we work on the project.
+
+- Work directly on `main` in `braindamp/3daxiom`. No branching. Commit and push coherent increments and maintain this handover.
+- **No test case creation or test runs while fundamental development remains.** This includes prompts for trials, fixtures, benchmarks and regression work. The sole exception is a critical blocker that can only be resolved by testing. Explain the decision and why analysis cannot resolve it before invoking that exception. No such blocker is active.
+- The old `m0/` directory is historical. Leave the prior comparisons, photo collection for scoring and mathematical fixtures suspended. Do not revive earlier testing instructions from project history.
+- Use Extra High for fundamental mathematics and architecture, High for substantive implementation and Medium for batched routine integration, documentation and repository work. Apply the same preference to any authorised agent assignments.
+- Distinguish proposed mathematics, source implementation, successful compilation and verified runtime behaviour. None implies the next.
+
+## Implementation detail
 
 ### Think and create in unison
 
@@ -22,7 +46,7 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [calibrated image selection](SPEC.md#calibrated-image-selection). The Rust wrapper still addresses individual spans and remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. The Rust wrapper still addresses individual spans.
 
 **M1.5 first increment.** [Circular boundaries](SPEC.md#circular-boundaries) retain a frame and signed sweep in turns. Observe either rim and use `radius HANDLE R` to propose a change. Interior profiles use chords plus analytic remainders that vanish at the endpoints. Whole-section Move freezes its original remainders. V7 stores boundary definitions and frozen terms and reads V1–V6. Full turns have a cut. Whole-section targets remain cubic-compatible. Rebuild native consumers. Rust now returns typed boundaries.
 
@@ -54,23 +78,9 @@ Use `design match POINT TOL_PX` to change only the tolerance, `design rebind-mat
 
 **Step 8 · See the predicted difference.** Append `overlay FILE.svg [SOURCE.png]` to `design distinguish` with or without candidate points. The viewer draws the compatible fits at the pixels returned by the search and labels them by original ID. The reply gives the accepted point handle for `design match`. A supplied PNG stays at its calibrated dimensions. Omitting it gives a transparent overlay. The author still decides whether the feature is present and where it appears.
 
-**Build status.** The C library and CLI compiled with warnings as errors through the prediction overlay. No tests created or run. Runtime behaviour remains unverified. Rust remains uncompiled.
-
-**Proposed next on High** — let the author indicate the observed feature directly on the comparison image. Keep the source pixel and material handle together so the author can supply evidence without transcribing coordinates. Predicted markers alone supply no evidence.
-
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 
 **First integrated objective.** Supply the external image ID, dimensions, projection matrix and finite guide. Two inspection handles can express `align` with `holding` on one revision. `project` and `compare` show the geometric consequence under the fixed camera. After acceptance, revise either decision via `active`, correct the guide or change the correspondence with `rebind`. The user still supplies calibration, correspondence and permitted direction. The comparison is a wireframe with unknown visibility. The caller retains the original image.
-
-### Standing instructions
-
-- **No resource management in the product design.** Do not shape the model around available hardware, budget computation or implement adaptive detail. The user’s request to conserve development credits applies to how we work on the project.
-
-- Work directly on `main` in `braindamp/3daxiom`. No branching. Commit and push coherent increments and maintain this handover.
-- **No test case creation or test runs while fundamental development remains.** This includes prompts for trials, fixtures, benchmarks and regression work. The sole exception is a critical blocker that can only be resolved by testing. Explain the decision and why analysis cannot resolve it before invoking that exception. No such blocker is active.
-- The old `m0/` directory is historical. Leave the prior comparisons, photo collection for scoring and mathematical fixtures suspended. Do not revive earlier testing instructions from project history.
-- Use Extra High for fundamental mathematics and architecture, High for substantive implementation and Medium for batched routine integration, documentation and repository work. Apply the same preference to any authorised agent assignments.
-- Distinguish proposed mathematics, source implementation, successful compilation and verified runtime behaviour. None implies the next.
 
 **Toolchain context.** The original native build used GCC in a workspace without Rust. The Windows workspace inspected on 14 December has stable Rust and Visual Studio C build tools. The bundled [Rust build script](build.rs) still requires a native Unix target. No Windows build was attempted. Tool availability alone does not warrant a rewrite.
 
@@ -157,6 +167,8 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 
 ## Record of changes
 
+**21 December 2026 · Continuity of direction.** The original objective was restated as a discovery after several increments on inspection. The [vision](VISION.md#settled-direction) now identifies the settled direction explicitly. Future handovers should carry the remaining burden of first creation alongside progress on feedback. The four principles and milestone sequence are unchanged.
+
 **13 December 2026 · Initial handover.** Recovered the original feasibility discussion, Carrera application, distinctions between kinds of compression and the change in priority from building a geometry kernel to testing direct expression.
 
 **13 December 2026 · Research review.** Distinguished communication between models from a language executable by a geometric evaluator. Identified editable graphs and direct visual references as candidates. No experimental claims about our system follow from those papers.
@@ -194,5 +206,3 @@ Track closure, module dimensions, elevation, banking, interfaces, material compe
 **15 December 2026 · Selective acceptance.** The CLI keeps proposal-specific views and pick maps. A selection can transfer a position, displacement, cubic section, response rule or retained decision. Guide dependencies and wider permissions require explicit handling. Native library and CLI rebuilt with warnings as errors. No test cases or runs.
 
 **15 December 2026 · M1.5 mathematical decision.** The [section derivation](GEOMETRY.md#keep-the-response-mathematics) retains analytic arcs alongside existing polynomial and local responses. The [radius derivation](GEOMETRY.md#from-an-image-mark-to-a-shared-radius) shows when one mark can determine a shared dimension under retained decisions. Both are design work only. Source remains at [a609707](https://github.com/braindamp/3daxiom/commit/a609707d5def3a4deb05fac6458ccec00bc5a882). No compilation, builds or tests in this pass.
-
-**For the next editor.** Update the current state and next action first. Record what the intelligence can now communicate directly, what still requires translation and any choice that remains unresolved. Separate proposed capabilities from implemented ones.

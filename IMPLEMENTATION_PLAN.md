@@ -1,8 +1,8 @@
 # 3daxiom implementation plan
 
-**14 December 2026 · Agreed roadmap · M1 partially implemented**
+**21 December 2026 · Agreed milestones · Initial sequence implemented in part through step 8**
 
-[Vision](VISION.md) · [Neuralese](NEURALESE.md) · [Geometric design](GEOMETRY.md) · [Live handover](LIVE_HANDOVER.md) · [Next work](#first-implementation-tasks)
+[Vision](VISION.md) · [Neuralese](NEURALESE.md) · [Geometric design](GEOMETRY.md) · [Live handover](LIVE_HANDOVER.md) · [Implementation status](#first-implementation-tasks)
 
 ## The outcome
 
@@ -10,7 +10,21 @@ An intelligence should be able to act on a spatial understanding while it still 
 
 Keep the language *hauchdünn*. Let the model express the decision in the form most readily available to it. Put the burden of maintaining context, constructing geometry and tracing a result back to its controls on the computer.
 
-**First integrated objective.** Create a form from partial knowledge. Select a material point in a view, preserve another point, bring the selection onto a marked guide in a calibrated image and revise either decision later without reconstructing the form. Start with [independent point decisions](#first-implementation-tasks).
+## Choosing an increment
+
+Start from [the settled direction](VISION.md#settled-direction). **Develop Neuralese throughout the build.** Every milestone offers a chance to remove work between understanding and creation. The geometry the engine currently evaluates is one implementation of that exchange.
+
+When deciding between increments, describe the specific act of intelligence each one enables. Use the existing handover to answer three questions.
+
+1. What does the intelligence already know, imagine or recognise? Where must it still translate that knowledge, invent an intermediate construction or calculate something the engine could derive?
+2. Which of those steps disappears? If the work enables a later capability, name the capability and the missing dependency. Distinguish savings in engine computation from work saved for the intelligence.
+3. Which decision stays under the author’s control, and which freedoms remain available on the next edit?
+
+Consider both the first realisation of an unfamiliar idea and subsequent inspection and correction. For example, an overlay can spare the intelligence the work of plotting predictions. An evaluator that requires two boundaries can still force it to invent them before it can see a form whose interior it already understands. These are separate gaps. The most recent feature does not determine which matters more.
+
+Record the answer briefly in the live handover when the increment changes what is possible. No separate planning exercise is needed.
+
+**First integrated objective.** The [initial sequence](#first-implementation-tasks) brought creation from partial knowledge, protected point edits and calibrated comparison together. Its deliberately narrow geometry leaves the broader question of direct spatial expression open.
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
@@ -180,9 +194,9 @@ The first world remains the car, road, landscape and physical track described in
 
 ## First implementation tasks
 
-**Baseline at [acf2ee0b](https://github.com/braindamp/3daxiom/commit/acf2ee0b87cf33f5d7f1df36a736b4f78173c185).** One span, one retained section, proposal and acceptance, native persistence, CPU inspection and approximate picking exist in source. The earlier native build succeeded. The Rust binding and runtime behaviour remain unverified. The 14 December update records design decisions only.
+**Baseline at [acf2ee0b](https://github.com/braindamp/3daxiom/commit/acf2ee0b87cf33f5d7f1df36a736b4f78173c185).** One span, one retained section, proposal and acceptance, native persistence, CPU inspection and approximate picking exist in source. The earlier native build succeeded. The Rust binding and runtime behaviour remain unverified. This baseline predates the implementation below.
 
-**M1.1, M1.2 and the first M1.3 case implemented.** The [native evaluator](SPEC.md#simultaneous-decisions) combines two points and one section at a different station. The general coupled solver remains proposed. Steps 4 and 5 have a first implementation for one calibrated projection, one finite guide and a permitted world line. Visibility remains unresolved. Step 6 has a [first implementation](SPEC.md#alternatives-and-selective-acceptance) for the current span. Step 7 supports shared cylinders, repeated placements and one-way attachments. Step 8 offers [shared dimension choices](SPEC.md#image-guided-assembly-fitting) for a single guide and [uses revisable image marks](SPEC.md#distinguishing-fits) to choose where to compare the remaining fits. Complete one meaningful increment at a time in this order.
+**M1.1, M1.2 and the first M1.3 case implemented.** The [native evaluator](SPEC.md#simultaneous-decisions) combines two points and one section at a different station. The general coupled solver remains proposed. Steps 4 and 5 have a first implementation for one calibrated projection, one finite guide and a permitted world line. Visibility remains unresolved. Step 6 has a [first implementation](SPEC.md#alternatives-and-selective-acceptance) for the current span. Step 7 supports shared cylinders, repeated placements and one-way attachments. Step 8 offers [shared dimension choices](SPEC.md#image-guided-assembly-fitting) for a single guide and [uses revisable image marks](SPEC.md#distinguishing-fits) to choose where to compare the remaining fits. The sequence below records the agreed order. Within a step, use the [current handover](LIVE_HANDOVER.md#resume-here) to distinguish completed work from open choices.
 
 1. Retain an independent point decision through proposal, acceptance, boundary changes and reload. Preserve existing whole-section semantics.
 2. Localise the response in both material directions.

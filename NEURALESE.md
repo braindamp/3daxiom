@@ -2,9 +2,25 @@
 
 [Vision](VISION.md) · [Implementation plan](IMPLEMENTATION_PLAN.md) · [Geometry underneath](GEOMETRY.md)
 
-**14 December 2026 · Interaction design · See the [native contract](SPEC.md) for what exists today**
+**21 December 2026 · Interaction design · See the [native contract](SPEC.md) for what exists today**
 
 > The language should be *hauchdünn*. It should take very little effort for an intelligence to use what it already understands. Having the computer there should also let it understand more.
+
+## What is settled and what remains open
+
+The [direction](VISION.md#settled-direction) is settled. Let the intelligence use its understanding directly in creation and let the consequences become available to its next thought. **The form of the exchange is open to discovery.** The current CLI makes some operations accessible. Its vocabulary tells us what the engine accepts today. It cannot tell us which representation comes most naturally to an intelligence.
+
+Consider three ways an intelligence might know a transition.
+
+| What it already knows | What it should be able to contribute | What the engine can supply |
+|---|---|---|
+| An exact law for the variation of a section | The law in the relevant frame | Evaluate it and carry its consequences through the design |
+| Which change between two proposed surfaces it wants to reuse | The two references, the intended region and what must stay fixed | Recover the difference where correspondence is known and derive a permitted response |
+| How several parts of an imagined object relate, with their shapes still open | The relationship and the decisions made so far | Retain them together and expose what can already be evaluated |
+
+These are intended meanings. The [native contract](SPEC.md) defines current support. Making the model derive an equation for the second case would add work. Asking it to describe the first case in prose could lose precision. In all three, protect the distinction between what the author decided and what the engine supplied provisionally.
+
+A future model might learn to read and write a spatial representation that ordinary computation can evaluate. Leave room for that possibility. A vector, a shorter command or a specialised vocabulary earns its place by reducing the work of creating and revising a form while preserving control.
 
 Imagine recognising a line in a photograph and seeing, almost at once, how a surface should flow away from it. The line already exists in the image. The important new information might be what the line means, which side the surface belongs on and how the form changes as it leaves the line.
 
