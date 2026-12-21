@@ -222,6 +222,14 @@ Use `design fit-radius POINT [OWNER]` to bring a selected material point onto th
 
 C clients use `ax_design_reference`, `ax_scene_reference`, `ax_design_project`, `ax_design_fit_radius`, `ax_fit_pixels` and `ax_compare_scene`.
 
+## Calibrated image selection
+
+After accepting a design camera, use `design image-pick X Y` to obtain an editable material point directly from the calibrated image coordinates. Use `design inspect image-pick X Y` for a read-only preview handle. Both accept continuous, undistorted source coordinates with the origin at the top left corner. Pixel (i,j) has centre (i+0.5,j+0.5). Coordinates from `design project` can be used directly. No prior render or PNG is required.
+
+The [C viewer](native/view.h) exposes `ax_pick_image` and returns an `AxScenePick` on success. It intersects the selected camera ray with sampled triangles before perspective division, selects the nearest positive depth and refines the material address on the continuous surface. A hit predicts model visibility from sampled geometry. The photograph may show a different object or an occlusion.
+
+The CLI reports the requested coordinates in `source_xy`, the initial discrepancy in `seed_gap_px` and the final discrepancy in `pick_gap_px`. A separate `gap_px` measures distance to the finite guide when present. An accepted handle can be passed directly to `design fit-radius` or another design edit.
+
 ## What crosses a session boundary
 
 [Design persistence](native/document.h) uses a separate `3daxiom design 3 mm` envelope. `ax_design_save` writes each accepted definition once as a V9 span, followed by occurrences with stable IDs, definition references, poses and any explicit radius and origin. `ax_design_load` restores fresh observation states. Free placements store translation. Attached placements store the parent ID and both material addresses. V3 stores the design reference once after the occurrences. Reload derives attached translations. V1 and V2 designs have no design camera on load. V1 placements are free. Standalone span files continue to use `ax_save` and `ax_load`.

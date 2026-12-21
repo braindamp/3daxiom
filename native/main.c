@@ -70,6 +70,7 @@ static const char help[] =
     " | design new ID | design load FILE | design save FILE"
     " | design add OCC [X Y Z] | design import OCC FILE [X Y Z] | design reuse OCC DEF [X Y Z]"
     " | design view|preview FILE.png [SIZE AZ EL] | design [inspect] pick X Y [VIEW]"
+    " | design [inspect] image-pick X Y"
     " | design [inspect] point OCC U V | design [inspect] info | design normal HANDLE"
     " | design attach CHILD PARENT | design detach CHILD | design orient HANDLE (AXIS_XYZ)x3"
     " | design camera IMAGE W H Qx12 | design guide ID X0 Y0 X1 Y1"
@@ -1190,7 +1191,19 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
     if (s->serial == UINT64_MAX) return "handle_limit";
     AxScenePick hit = {0};
     Shot *shot = NULL;
-    if (!strcmp(a[0],"pick")) {
+    AxReference ref;
+    int rc = ax_scene_reference(scene,&ref);
+    if (rc != AX_OK) return core_error(rc);
+    int image = !strcmp(a[0],"image-pick");
+    double x_image = 0, y_image = 0;
+    if (image) {
+        if (n != 3) return "syntax";
+        if (!ref.image) return core_error(AX_NO_CAMERA);
+        if (!number(a[1],&x_image) || !number(a[2],&y_image) ||
+            x_image < 0 || x_image > ref.width || y_image < 0 || y_image > ref.height)
+            return "invalid_pixel";
+        if (!ax_pick_image(scene,x_image,y_image,&hit)) return "miss";
+    } else if (!strcmp(a[0],"pick")) {
         if (n != 3 && n != 4) return "syntax";
         shot = scene.edit ? s->edit_views : s->design_views;
         if (n == 4) {
@@ -1208,7 +1221,7 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
         double u,v;
         if (n != 4 || !integer(a[1],&id) || !number(a[2],&u) || !number(a[3],&v))
             return "syntax";
-        int rc = ax_locate(scene,id,u,v,&hit.location);
+        rc = ax_locate(scene,id,u,v,&hit.location);
         if (rc == AX_OK) rc = ax_world_point(scene,hit.location,&hit.position);
         if (rc != AX_OK) return core_error(rc);
     }
@@ -1216,7 +1229,7 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
     AxOccurrence owner;
     AxSpan def;
     AxAttachment link;
-    int rc = ax_occurrence_at(scene,at,&owner);
+    rc = ax_occurrence_at(scene,at,&owner);
     if (rc == AX_OK) rc = ax_design_attachment(scene,owner.id,&link);
     if (rc == AX_OK) rc = ax_design_definition(scene,at.definition,&def);
     if (rc != AX_OK) return core_error(rc);
@@ -1228,12 +1241,14 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
     if (shot) printf(" view %" PRIu64 " %s gap_px %.12g seed_uv %.17g %.17g seed_gap_px %.12g visibility sampled",
                      shot->id,hit.refined ? "refined" : "approximate",hit.gap_px,
                      hit.seed_u,hit.seed_v,hit.seed_gap_px);
+    if (image) printf(" source_xy %.17g %.17g %s pick_gap_px %.12g seed_uv %.17g %.17g"
+                      " seed_gap_px %.12g model_visibility sampled",
+                      x_image,y_image,hit.refined ? "refined" : "approximate",hit.gap_px,
+                      hit.seed_u,hit.seed_v,hit.seed_gap_px);
     print_attachment(&link);
     print_dimensions(&def,&owner);
-    AxReference ref = {0};
     AxPixel pixel;
-    if (ax_scene_reference(scene,&ref) == AX_OK && ref.image &&
-        ax_project(&ref,hit.position,&pixel) == AX_OK) {
+    if (ref.image && ax_project(&ref,hit.position,&pixel) == AX_OK) {
         printf(" image %" PRIu64,ref.image);
         print_pixel(&ref,pixel,"pixel");
         printf(" image_visibility unknown");
@@ -1422,7 +1437,8 @@ static const char *design_command(Session *s, int n, char **a)
         scene.edit = s->edit;
     }
     if (!strcmp(cmd,"info") && n == 1) return design_info(scene,scene.edit ? "preview" : "info");
-    if (!strcmp(cmd,"pick") || !strcmp(cmd,"point")) return design_observe(s,scene,n,a);
+    if (!strcmp(cmd,"pick") || !strcmp(cmd,"image-pick") || !strcmp(cmd,"point"))
+        return design_observe(s,scene,n,a);
     if (!strcmp(cmd,"camera") && n == 1) {
         AxReference ref;
         int rc = ax_scene_reference(scene,&ref);

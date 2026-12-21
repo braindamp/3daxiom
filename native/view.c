@@ -213,6 +213,7 @@ static int sample_part(AxView *view, Part *part, const AxSpan *span) {
         return 1;
     }
     unsigned steps = 64 + view->size/16;
+    if (steps > MAX_STEPS) steps = MAX_STEPS;
     double u[MAX_ROWS], v[MAX_ROWS];
     material_grid(span, steps, steps/2, u, v, &part->rows, &part->cols);
     part->grid = malloc(part->rows * part->cols * sizeof(Vertex));
@@ -346,11 +347,11 @@ static const Hit *hit_at(const AxView *view, unsigned x, unsigned y) {
     return hit->face ? hit : NULL;
 }
 
-static int seed_hit(const Hit *hit, unsigned x, unsigned y,
+static int seed_hit(const Hit *hit, double x, double y,
                     Triangle *t, double *u, double *v) {
     *t = triangle(hit->part,hit->face);
     double b, c;
-    if (!weights(t, x+0.5, y+0.5, &b, &c)) return 0;
+    if (!weights(t, x, y, &b, &c)) return 0;
     *u = lerp(t->a->u, t->b->u, b);
     *v = lerp(t->a->v, t->c->v, c);
     if (hit->part->periodic && *v == 1) *v = 0;
@@ -360,14 +361,29 @@ static int seed_hit(const Hit *hit, unsigned x, unsigned y,
 int ax_pick(const AxView *view, unsigned x, unsigned y, double *u, double *v) {
     const Hit *hit = hit_at(view,x,y);
     Triangle t;
-    return hit && !view->scene_state && u && v && seed_hit(hit,x,y,&t,u,v);
+    return hit && !view->scene_state && u && v && seed_hit(hit,x+0.5,y+0.5,&t,u,v);
 }
 
-static AxPoint screen_error(const AxView *view, const Camera *cam, AxPoint position,
-                            unsigned x, unsigned y) {
-    AxPoint relative = ax_sub(ax_sub(position,cam->anchor),cam->origin);
-    AxPoint q = screen_point(view,cam,camera_vector(cam,relative));
-    return (AxPoint){x+0.5-q.x, y+0.5-q.y, 0};
+typedef struct {
+    const AxView *view;
+    const Part *part;
+    const AxReference *image; /* NULL for orthographic inspection */
+    double x, y;
+} PickRay;
+
+/* Report gaps in pixels for both cameras. The third component converts
+   the gap to the homogeneous residual used for the tangent step. */
+static AxPoint screen_error(const PickRay *ray, AxPoint position) {
+    const Camera *cam = &ray->part->camera;
+    AxPoint relative = ax_sub(position,cam->anchor);
+    if (ray->image) {
+        AxPixel q;
+        AxPoint world = ax_pose_point(ray->part->pose,relative);
+        if (ax_project(ray->image,world,&q) != AX_OK) return (AxPoint){INFINITY,INFINITY,0};
+        return (AxPoint){ray->x-q.x,ray->y-q.y,q.depth};
+    }
+    AxPoint q = screen_point(ray->view,cam,camera_vector(cam,ax_sub(relative,cam->origin)));
+    return (AxPoint){ray->x-q.x,ray->y-q.y,1};
 }
 
 /* Solve the two screen equations in the tangent plane. Normalising
@@ -382,25 +398,27 @@ static int pick_step(const Camera *cam, const AxDifferential *surface, double de
     b.x /= lv; b.y /= -lv;
     double sine = a.x*b.y - a.y*b.x;
     if (!(fabs(sine) > sqrt(DBL_EPSILON)) || (sine < 0) != (det < 0)) return 0;
+    error.x *= error.z;
+    error.y *= error.z;
     *du = (error.x*b.y-error.y*b.x)/sine/lu/cam->scale;
     *dv = (a.x*error.y-a.y*error.x)/sine/lv/cam->scale;
     return isfinite(*du) && isfinite(*dv);
 }
 
-static int refine(const AxView *view, const Hit *hit, const AxSpan *span,
-                  unsigned x, unsigned y, AxPick *out) {
+static int refine(const PickRay *ray, const Hit *hit, const AxSpan *span, AxPick *out) {
     const Camera *cam = &hit->part->camera;
     AxSection ref = {span->id,span->revision,0,span->state};
     Triangle t;
     double u, v;
-    if (!seed_hit(hit,x,y,&t,&u,&v)) return 0;
+    /* Image triangles already express displacement from the chosen ray. */
+    if (!seed_hit(hit,ray->image ? 0 : ray->x,ray->image ? 0 : ray->y,&t,&u,&v)) return 0;
     ref.u = u;
     AxPick seed = {.section=ref, .v=v, .seed_u=u, .seed_v=v};
     AxDifferential surface;
     int regular = ax_differential(span,ref,v,&surface) == AX_OK;
     if (regular) seed.position = surface.position;
     else if (ax_point(span,u,v,&seed.position) != AX_OK) return 0;
-    AxPoint error = screen_error(view,cam,seed.position,x,y);
+    AxPoint error = screen_error(ray,seed.position);
     seed.gap_px = seed.seed_gap_px = hypot(error.x,error.y);
     if (!isfinite(seed.gap_px)) return 0;
     *out = seed;
@@ -433,7 +451,7 @@ static int refine(const AxView *view, const Hit *hit, const AxSpan *span,
             candidate.u = a;
             AxDifferential trial;
             if (ax_differential(span,candidate,material,&trial) != AX_OK) continue;
-            AxPoint e = screen_error(view,cam,trial.position,x,y);
+            AxPoint e = screen_error(ray,trial.position);
             double next = hypot(e.x,e.y);
             if (!(next < gap)) continue;
             ref = candidate;
@@ -457,7 +475,25 @@ int ax_pick_surface(const AxView *view, const AxSpan *span,
     AxSection ref = view->source;
     if (span->id != ref.id || span->revision != ref.revision || span->state != ref.state)
         return 0;
-    return refine(view,hit,span,x,y,out);
+    PickRay ray = {view,hit->part,NULL,x+0.5,y+0.5};
+    return refine(&ray,hit,span,out);
+}
+
+static int scene_hit(AxScene scene, const PickRay *ray, const Hit *hit, AxScenePick *out) {
+    const AxView *view = ray->view;
+    size_t index = (size_t)(hit->part - view->parts);
+    AxOccurrence part;
+    AxSpan local;
+    AxPick pick;
+    if (ax_scene_part(scene,index,&part,&local) != AX_OK ||
+        !refine(ray,hit,&local,&pick)) return 0;
+    AxPoint relative = ax_sub(pick.position,hit->part->camera.anchor);
+    AxPoint position = ax_pose_point(hit->part->pose,relative);
+    if (!ax_finite(position)) return 0;
+    AxLocation at = {view->scene_state,hit->part->occurrence,hit->part->definition,pick.section.u,pick.v};
+    *out = (AxScenePick){at,position,pick.seed_u,pick.seed_v,
+                         pick.seed_gap_px,pick.gap_px,pick.refined};
+    return 1;
 }
 
 int ax_pick_scene(const AxView *view, AxScene scene,
@@ -466,19 +502,8 @@ int ax_pick_scene(const AxView *view, AxScene scene,
     AxDesignInfo info;
     if (!hit || !out || ax_design_info(scene,&info) != AX_OK ||
         info.state != view->scene_state) return 0;
-    size_t index = (size_t)(hit->part - view->parts);
-    AxOccurrence part;
-    AxSpan local;
-    AxPick pick;
-    if (ax_scene_part(scene,index,&part,&local) != AX_OK ||
-        !refine(view,hit,&local,x,y,&pick)) return 0;
-    AxPoint relative = ax_sub(pick.position,hit->part->camera.anchor);
-    AxPoint position = ax_pose_point(hit->part->pose,relative);
-    if (!ax_finite(position)) return 0;
-    AxLocation at = {info.state,hit->part->occurrence,hit->part->definition,pick.section.u,pick.v};
-    *out = (AxScenePick){at,position,pick.seed_u,pick.seed_v,
-                         pick.seed_gap_px,pick.gap_px,pick.refined};
-    return 1;
+    PickRay ray = {view,hit->part,NULL,x+0.5,y+0.5};
+    return scene_hit(scene,&ray,hit,out);
 }
 
 /* Reciprocal screen gradients turn material differences into pixels
@@ -625,8 +650,9 @@ static int frame(AxScene scene, size_t attachments, const AxOccurrence *o,
     return 1;
 }
 
-static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double az, double el) {
-    if (size < 128 || size > 2048 || !isfinite(az) || !isfinite(el)) return NULL;
+/* Keep sampling independent of rasterisation. A source-image query
+   needs the local surfaces but no colour, visibility or image buffers. */
+static AxView *sample_view(const AxSpan *span, AxScene scene, unsigned size) {
     AxDesignInfo info = {.occurrences=1};
     if (span) {
         if (ax_validate(span) != AX_OK) return NULL;
@@ -637,9 +663,7 @@ static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double a
     view->stroke = fmax(0.85, size/800.0);
     view->scene_state = info.state;
     view->parts = calloc(info.occurrences,sizeof *view->parts);
-    view->visible = calloc(size*size,sizeof *view->visible);
-    view->scanlines = malloc((1+3*size)*size);
-    if (!view->parts || !view->visible || !view->scanlines) goto fail;
+    if (!view->parts) goto fail;
     view->count = info.occurrences;
     if (span) {
         view->source = (AxSection){span->id,span->revision,0,span->state};
@@ -656,6 +680,105 @@ static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double a
             if (!sample_part(view,part,&local)) goto fail;
         }
     }
+    return view;
+fail:
+    ax_free_view(view);
+    return NULL;
+}
+
+/* A source coordinate (x,y) specifies two planes through the camera:
+   (Q0-x Q2)X = (Q1-y Q2)X = 0. Carry both residuals and depth through
+   the triangle before division. The weights at (0,0) then interpolate
+   material coordinates directly, even with different vertex depths. */
+static void image_planes(const AxReference *ref, double x, double y,
+                         long double planes[3][4]) {
+    for (int j = 0; j < 4; ++j) {
+        long double z = ref->q[2][j];
+        planes[0][j] = ref->q[0][j] - x*z;
+        planes[1][j] = ref->q[1][j] - y*z;
+        planes[2][j] = z;
+    }
+}
+
+static void image_coordinates(Part *part, long double planes[3][4]) {
+    Camera *cam = &part->camera;
+    AxPoint t = part->pose.translation;
+    AxPoint axes[3];
+    double bias[3];
+    for (int i = 0; i < 3; ++i) {
+        const long double *q = planes[i];
+        axes[i] = inverse_rotate(part->pose,(AxPoint){q[0],q[1],q[2]});
+        bias[i] = (double)(q[0]*t.x+q[1]*t.y+q[2]*t.z+q[3]);
+    }
+    /* The tangent solver takes camera up, while the image rows point down. */
+    cam->right = axes[0];
+    cam->up = ax_mul(axes[1],-1);
+    cam->eye = axes[2];
+    cam->unit = cam->scale = 1;
+    for (unsigned k = 0; k < part->rows*part->cols; ++k) {
+        AxPoint *p = &part->grid[k].p;
+        AxPoint local = ax_sub(*p,cam->anchor);
+        *p = (AxPoint){dot(axes[0],local)+bias[0],
+                       dot(axes[1],local)+bias[1],
+                       dot(axes[2],local)+bias[2]};
+    }
+}
+
+static void nearer_hit(const Part *part, int face, double *depth, Hit *hit) {
+    Triangle t = triangle(part,face);
+    double b,c;
+    if (!t.det || !weights(&t,0,0,&b,&c)) return;
+    double z = t.a->p.z + b*t.ab.z + c*t.ac.z;
+    if (z > 0 && z < *depth) {
+        *depth = z;
+        *hit = (Hit){part,face};
+    }
+}
+
+int ax_pick_image(AxScene scene, double x, double y, AxScenePick *out) {
+    AxReference ref;
+    if (!out || ax_scene_reference(scene,&ref) != AX_OK || !ref.image ||
+        !(x >= 0 && x <= ref.width && y >= 0 && y <= ref.height)) return 0;
+    /* A camera is homogeneous up to a common positive scale. Remove
+       that scale before forming determinants, preserving depth order. */
+    double scale = 0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) scale = fmax(scale,fabs(ref.q[i][j]));
+    int exponent;
+    frexp(scale,&exponent);
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 4; ++j) ref.q[i][j] = scalbn(ref.q[i][j],-exponent);
+    AxView *view = sample_view(NULL,scene,ref.width > ref.height ? ref.width : ref.height);
+    if (!view) return 0;
+    long double planes[3][4];
+    image_planes(&ref,x,y,planes);
+    Hit hit = {0};
+    double depth = INFINITY;
+    for (size_t n = 0; n < view->count; ++n) {
+        Part *part = view->parts+n;
+        image_coordinates(part,planes);
+        unsigned cols = part->cols;
+        for (unsigned i = 0; i+1 < part->rows; ++i) {
+            for (unsigned j = 0; j+1 < cols; ++j) {
+                int a = (int)(i*cols+j+1);
+                nearer_hit(part,a,&depth,&hit);
+                nearer_hit(part,-(a+(int)cols+1),&depth,&hit);
+            }
+        }
+    }
+    PickRay ray = {view,hit.part,&ref,x,y};
+    int ok = hit.part && scene_hit(scene,&ray,&hit,out);
+    ax_free_view(view);
+    return ok;
+}
+
+static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double az, double el) {
+    if (size < 128 || size > 2048 || !isfinite(az) || !isfinite(el)) return NULL;
+    AxView *view = sample_view(span,scene,size);
+    if (!view) return NULL;
+    view->visible = calloc(size*size,sizeof *view->visible);
+    view->scanlines = malloc((1+3*size)*size);
+    if (!view->visible || !view->scanlines) goto fail;
     if (!project(view,az,el) || !draw(view)) goto fail;
     return view;
 fail:

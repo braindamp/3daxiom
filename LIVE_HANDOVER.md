@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**21 December 2026 · Image-guided assembly fitting compiled**
+**21 December 2026 · Calibrated image selection compiled**
 
 ## Resume here
 
@@ -22,7 +22,7 @@ The [first derivation](GEOMETRY.md#making-and-changing-unfamiliar-form) concerns
 
 > **Preserve exactly what the intelligence has decided, and preserve the freedom in everything it has not decided.**
 
-**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [image-guided assembly fitting](SPEC.md#image-guided-assembly-fitting). The Rust wrapper still addresses individual spans and remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
+**Current state.** The [native contract](SPEC.md#simultaneous-decisions) covers two material points and one whole section at a different station. A [live projection condition](SPEC.md#live-projection-condition) can govern one point while holding another. Native library and CLI compiled with warnings as errors through [calibrated image selection](SPEC.md#calibrated-image-selection). The Rust wrapper still addresses individual spans and remains uncompiled. No tests created or run. Runtime behaviour and round trips remain unverified.
 
 **M1.5 first increment.** [Circular boundaries](SPEC.md#circular-boundaries) retain a frame and signed sweep in turns. Observe either rim and use `radius HANDLE R` to propose a change. Interior profiles use chords plus analytic remainders that vanish at the endpoints. Whole-section Move freezes its original remainders. V7 stores boundary definitions and frozen terms and reads V1–V6. Full turns have a cut. Whole-section targets remain cubic-compatible. Rebuild native consumers. Rust now returns typed boundaries.
 
@@ -44,7 +44,9 @@ Rebuild C clients for the added attachment count in `AxDesignInfo`. Runtime beha
 
 **Image-guided assembly fitting.** In the C library and CLI, a design can own a world camera and a finite guide independently of each span’s local calibration. `design camera IMAGE W H Qx12` and `design guide ID X0 Y0 X1 Y1` each propose a reference edit. Accept each before picking. `design fit-radius POINT [OWNER]` uses the full world radius response, defaulting to the selected definition. The owner can be a different part. The shared solver computes the radius once, then checks the actual material point on the recomputed assembly. Only the shared radius changes. No continuing constraint is introduced. The preview reuses both projected pixels for gap reporting and SVG markers. `design project HANDLE` and `design compare FILE.svg [SOURCE.png]` show the accepted and proposed geometry through one calibration. Visibility remains unknown. Design V3 stores the reference once and reads V1 and V2 without a design camera. Standalone span formats are unchanged.
 
-**Proposed next on High** — use a calibrated source pixel to select a placed material point directly, returning the same editable handle as inspection picks. Respect the design camera and distinguish predicted model visibility from evidence in the source image.
+**Calibrated image selection.** `design image-pick X Y` and `design inspect image-pick X Y` use the design camera directly. Supply continuous undistorted source coordinates as in `design guide`. Pixel (i,j) has centre (i+0.5,j+0.5). [The viewer](native/view.c) solves the two ray equations on each sampled triangle before perspective division. It selects the nearest positive depth and refines the material address against the continuous surface. `ax_pick_image` returns the existing `AxScenePick`. Accepted handles support immediate editing, including `design fit-radius`. Preview handles are read-only. The CLI separates the pick discrepancy from the guide gap. The hit predicts sampled model visibility only. No image content is interpreted, no correspondence is asserted and no prior render is needed.
+
+**Proposed next on High** — expose which shared dimensions can move an observed point towards a marked guide. Use the existing attachment chain and analytic response to identify the relevant owners directly from the selection. Let the author choose the permitted change.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

@@ -48,6 +48,12 @@ typedef struct {
 int ax_pick_scene(const AxView *view, AxScene scene,
                   unsigned x, unsigned y, AxScenePick *out);
 
+/* Continuous undistorted source coordinates in the design calibration.
+   Pixel (i,j) has centre (i+0.5,j+0.5). No inspection render required.
+   A hit predicts the nearest sampled model surface at positive depth.
+   Correspondence and visibility in the photograph remain unconfirmed. */
+int ax_pick_image(AxScene scene, double x, double y, AxScenePick *out);
+
 /* Writers return 1 on success. Caller owns, flushes and closes the stream.
    Open PNG in binary mode. The comparison SVG uses one fixed camera,
    optionally with a source PNG. The wireframe establishes no visibility. */
