@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**21 December 2026 · Comparing fit predictions compiled**
+**21 December 2026 · Progressive fit comparison compiled**
 
 ## Resume here
 
@@ -48,11 +48,13 @@ Rebuild C clients for the added attachment count in `AxDesignInfo`. Runtime beha
 
 **Shared dimension choices.** `design fits POINT` traces a selected material point to the free root. It combines [radius and signed height responses](GEOMETRY.md#carry-a-dimension-through-a-join) by definition, solves each input separately and checks the actual proposed assembly against the finite guide. Each alternative reports the dimension, value change, projected hit and affected shape and placement counts. `design use-fit ID` switches between prepared previews. Only `design accept` changes the design. Acceptance or discard clears the list. The C list returned by `ax_design_fits` owns its edits until `ax_free_fits`. Explicit `design fit-height POINT [OWNER]` and `design height-response POINT OWNER` complement the radius commands.
 
-**Step 8 · Compare predictions.** With at least two prepared fits, `design distinguish` samples affected parts for another point where the image predictions differ. Supply one or more accepted point handles to restrict the search instead. The [selection rule](GEOMETRY.md#distinguish-prepared-fits-in-one-image) favours separation of the closest pair. `ax_distinguish_fits` returns the accepted address and the predictions in fit order. The CLI exposes the point as an editable handle. `design match POINT X Y TOL_PX` compares a supplied mark with those cached predictions. A new comparison replaces them. No edit is selected, discarded or accepted by either query. Visibility and correspondence remain open.
+**Step 8 · Progressive fit comparison.** `design match POINT X Y TOL_PX` records one revisable observation per accepted material address in the prepared fit list. `design distinguish` ranks only fits consistent with all current marks. Automatic sampling skips observed addresses. Explicit handles can revisit them. The original fit IDs and previews remain available. Neither a sole compatible fit nor an empty set changes geometry.
 
-**Build status.** The C library and CLI compiled with warnings as errors. No runtime tests. The Rust wrapper remains uncompiled.
+Use `design match POINT TOL_PX` to change only the tolerance, `design rebind-match POINT NEW_POINT` to move the correspondence or `design unmatch POINT` to withdraw it. The [C design API](include/axiom_design.h) keeps predictions and disagreement counts in transient `AxFitEvidence`. Clearing the fits releases the evidence. The author still identifies the image feature. Visibility remains unknown.
 
-**Proposed next on High** — use the fits compatible with a mark to suggest the next distinguishing point. Keep the full set available so a revised correspondence or tolerance can reopen a choice without recomputing the original fits.
+**Build status.** The C library and CLI compiled with warnings as errors through progressive fit comparison. No tests created or run. Runtime behaviour remains unverified. Rust remains uncompiled.
+
+**Proposed next on High** — show the predicted positions for the suggested point directly over the calibrated image, labelled by original fit ID. Reuse the comparison pixels and accepted handle so the intelligence can inspect the difference and supply a mark without translating a list of coordinates into a visual comparison.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

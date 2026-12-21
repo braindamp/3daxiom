@@ -147,6 +147,8 @@ For each candidate material address p, project the same occurrence and parameter
 
 For a supplied Euclidean error bound ε, a minimum strictly above 2ε makes the closed prediction discs disjoint. At most one fit can then agree with a mark within ε. Compare the mark with every prediction directly, including when the discs overlap. This conclusion assumes the same material point is identified and the camera is fixed. It establishes neither visibility nor correctness of any fit. Automatic selection ranks a finite sample of the affected parts.
 
+With several marks, count disagreements for each original fit. A mark disagrees when the point has no in-frame projection at positive depth or the distance exceeds that mark’s tolerance. Only fits with zero disagreements participate in the next search, including its in-frame check. Skip observed addresses during automatic selection. Revising a mark replaces its contribution to each count. A fit returns when its last disagreement disappears. This narrows the prepared alternatives only. Even a single remaining fit does not establish a unique shape.
+
 ## What survives evaluation
 
 Keep the references, correspondence, base definition, targets, allowed region, rule and protected properties. The derived differences and sampled vertices can be discarded. Evaluate a recalculated target from the underlying base and current inputs. Repeatedly adding corrections to an already modified mesh would turn a persistent design into a history-dependent approximation.

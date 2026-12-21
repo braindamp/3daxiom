@@ -228,13 +228,24 @@ C clients use `ax_design_reference`, `ax_scene_reference`, `ax_design_project`, 
 
 ## Distinguishing fits
 
-After `design fits` returns at least two alternatives, `design distinguish` searches affected occurrences for another material point. It samples attachment anchors, retained point decisions and quarter intervals along the two boundaries, middle section and any retained section. The original fitted address is excluded. Use `design distinguish POINT ...` to search only supplied accepted handles, or give one handle to inspect that exact address. Both forms work while previewing a fit.
+After `design fits`, alternate between `design distinguish` and `design match`. Each observation narrows the next search to the original fits consistent with every current mark. Without marks all fits participate.
 
-Each candidate must project at positive depth inside the calibrated image for every fit. The [ranking rule](GEOMETRY.md#distinguish-prepared-fits-in-one-image) maximises the distance between the closest predictions (`min_px`), then the widest separation (`max_px`). The first candidate wins a remaining tie. The reply identifies the closest fit IDs, each predicted pixel and the accepted handle. Automatic selection samples a finite set and returns a new editable handle. `no_common_projection` means no candidate qualified. A zero minimum means some predictions coincide.
+| Command | Effect |
+|---|---|
+| `design distinguish` | Suggest an unmarked material point on an affected occurrence. Skip the original fitted address. |
+| `design distinguish POINT ...` | Compare only the supplied accepted addresses, including previously observed ones. |
+| `design match POINT X Y TOL_PX` | Add or replace the mark for any accepted material address. Use continuous source pixels and a nonnegative inclusive Euclidean tolerance. |
+| `design match POINT TOL_PX` | Change just the tolerance at a marked address. |
+| `design rebind-match POINT NEW_POINT` | Transfer the same image coordinates and tolerance to another unmarked accepted address. |
+| `design unmatch POINT` | Withdraw that observation. |
 
-Use `design match POINT X Y TOL_PX` with the latest comparison's accepted address, continuous source coordinates and a nonnegative pixel tolerance. Each fit reports its Euclidean distance and whether it lies within the inclusive tolerance. The caller supplies the correspondence. Visibility remains unknown. Repeating the command compares a fresh mark against the same cached predictions. No mark is retained, no fit is eliminated and the selected preview stays unchanged. A successful new comparison replaces the predictions. Clearing the fits releases them.
+Automatic selection samples attachment anchors, retained point decisions and quarter intervals along the two boundaries, middle section and any retained section. Each candidate must project at positive depth inside the calibrated image for every compatible fit. The [ranking rule](GEOMETRY.md#distinguish-prepared-fits-in-one-image) maximises the closest separation (`min_px`), then the widest (`max_px`). The first candidate wins a remaining tie. The reply returns an accepted handle, the closest original fit IDs and each compatible fit’s predicted pixel. A zero minimum means some predictions coincide. `no_common_projection` means no candidate qualified.
 
-C clients supply `ax_distinguish_fits` with a prepared list, accepted locations (zero locations for automatic selection), an `AxFitComparison` and space for one `AxPixel` per fit. A zero result point state on success indicates no common projection. Otherwise the pixels follow fit order and the closest pair uses zero-based indices.
+A full match reports each original fit’s gap or `no_projection` and the number agreeing with that mark alone. Every evidence change reports `compatible` followed by the count and IDs agreeing with all marks. With fewer than two, `design distinguish` reports `one_compatible_fit` or `no_compatible_fit`. The caller supplies the correspondence. Visibility remains unknown.
+
+Evidence changes leave the selected preview untouched. Any original ID remains available through `design use-fit`. Only explicit acceptance commits geometry. Marks and predictions expire with the prepared list and stay out of saved designs.
+
+In C, create `AxFitEvidence` with `ax_fit_evidence_create` on a nonempty prepared list. Use `ax_match_fits`, `ax_fit_tolerance`, `ax_rebind_fit_mark` and `ax_remove_fit_mark` to revise evidence. Read membership with `ax_compatible_count` and `ax_fit_compatible`. Pass accepted locations to `ax_distinguish_remaining` or zero locations for automatic selection. A zero result point state means no comparison. The closest pair and borrowed pixels use original zero-based indices. Read pixels only for compatible fits before the next search, evidence change or release. Free evidence with `ax_fit_evidence_free` before releasing the fits or design. The original `ax_distinguish_fits` still compares the full list into caller-provided storage.
 
 ## Calibrated image selection
 

@@ -131,6 +131,29 @@ typedef struct {
 int ax_distinguish_fits(const AxDesign *design, const AxGuideFit *fits, size_t count,
                         const AxLocation *points, size_t npoints,
                         AxFitComparison *out, AxPixel *pixels);
+/* Transient evidence borrows one prepared list and its accepted design.
+   Release it before freeing either. Fit indices always refer to the full list. */
+typedef struct AxFitEvidence AxFitEvidence;
+int ax_fit_evidence_create(const AxDesign *design, const AxGuideFit *fits, size_t count,
+                           AxFitEvidence **out);
+void ax_fit_evidence_free(AxFitEvidence *evidence);
+/* One revisable mark per accepted material address. Rebinding moves its
+   coordinates and tolerance to another address. Optional gaps_px takes
+   count entries in original order, infinity for no in-frame projection. */
+int ax_match_fits(AxFitEvidence *evidence, AxLocation point, double x, double y,
+                  double tolerance_px, double *gaps_px);
+int ax_fit_tolerance(AxFitEvidence *evidence, AxLocation point, double tolerance_px);
+int ax_rebind_fit_mark(AxFitEvidence *evidence, AxLocation from, AxLocation to,
+                       double *gaps_px);
+int ax_remove_fit_mark(AxFitEvidence *evidence, AxLocation point);
+size_t ax_compatible_count(const AxFitEvidence *evidence);
+int ax_fit_compatible(const AxFitEvidence *evidence, size_t index);
+/* Rank only fits consistent with every mark. Automatic sampling skips
+   marked addresses. Borrowed pixels are indexed by original fit, valid
+   for compatible fits until the next search, evidence change or release.
+   Fewer than two compatible fits or no common projection gives zero state. */
+int ax_distinguish_remaining(AxFitEvidence *evidence, const AxLocation *points,
+                             size_t npoints, AxFitComparison *out, const AxPixel **pixels);
 /* Returns 1 for a fit proposal. Both pixels refer to the same material
    address in the design image. No live correspondence is retained. */
 int ax_fit_pixels(const AxDesignEdit *edit, AxPixel *before, AxPixel *after);

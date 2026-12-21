@@ -809,11 +809,204 @@ int ax_fit_pixels(const AxDesignEdit *edit, AxPixel *before, AxPixel *after) {
     return 1;
 }
 
+/* A mark keeps predictions in original fit order, including choices ruled
+   out elsewhere. Reconsidering a mark never requires solving the guide. */
+typedef struct FitMark {
+    struct FitMark *next;
+    AxLocation point;
+    double x, y, tolerance;
+    AxPixel pixels[];
+} FitMark;
+
+struct AxFitEvidence {
+    const AxDesign *design;
+    const AxGuideFit *fits;
+    size_t count, remaining;
+    FitMark *marks, *prediction;
+    size_t misses[]; /* number of current marks each fit disagrees with */
+};
+
+static int check_fits(const AxDesign *d, const AxGuideFit *fits, size_t count) {
+    if (!d || !fits || !count) return AX_INVALID;
+    for (size_t i = 0; i < count; ++i) {
+        const AxDesignEdit *edit = fits[i].edit;
+        if (!edit || !edit->fitted.state) return AX_INVALID;
+        if (edit->source != d->info.state) return AX_STALE;
+    }
+    return AX_OK;
+}
+
+int ax_fit_evidence_create(const AxDesign *d, const AxGuideFit *fits, size_t count,
+                           AxFitEvidence **out) {
+    if (!out) return AX_INVALID;
+    int rc = check_fits(d,fits,count);
+    if (rc != AX_OK) return rc;
+    AxFitEvidence *e = calloc(1,sizeof *e + count*sizeof *e->misses);
+    if (!e) return AX_MEMORY;
+    e->design = d;
+    e->fits = fits;
+    e->count = e->remaining = count;
+    *out = e;
+    return AX_OK;
+}
+
+void ax_fit_evidence_free(AxFitEvidence *e) {
+    if (!e) return;
+    while (e->marks) {
+        FitMark *m = e->marks;
+        e->marks = m->next;
+        free(m);
+    }
+    free(e->prediction);
+    free(e);
+}
+
+static int same_address(AxLocation a, AxLocation b) {
+    return a.state == b.state && a.occurrence == b.occurrence &&
+           a.definition == b.definition && a.u == b.u && a.v == b.v;
+}
+
+static FitMark **mark_slot(AxFitEvidence *e, AxLocation point) {
+    FitMark **slot = &e->marks;
+    while (*slot && !same_address((*slot)->point,point)) slot = &(*slot)->next;
+    return slot;
+}
+
+static int in_frame(const AxReference *ref, AxPixel p) {
+    return p.depth > 0 && p.x >= 0 && p.x <= ref->width && p.y >= 0 && p.y <= ref->height;
+}
+
+static double mark_gap(const FitMark *m, size_t i) {
+    AxPixel p = m->pixels[i];
+    return p.depth ? hypot(p.x-m->x,p.y-m->y) : INFINITY;
+}
+
+size_t ax_compatible_count(const AxFitEvidence *e) {
+    return e && e->fits[0].edit->source == e->design->info.state ? e->remaining : 0;
+}
+
+int ax_fit_compatible(const AxFitEvidence *e, size_t i) {
+    return ax_compatible_count(e) && i < e->count && !e->misses[i];
+}
+
+static FitMark *new_mark(size_t count) {
+    return calloc(1,sizeof(FitMark) + count*sizeof(AxPixel));
+}
+
+/* Reuse the search result. Only fill missing predictions when an actual
+   observation arrives, so a later revision can reopen any original fit. */
+static int predict_mark(AxFitEvidence *e, AxLocation at, FitMark **out) {
+    const AxDesign *d = e->design;
+    const AxOccurrence *o;
+    const AxSpan *s;
+    int rc = resolve((AxScene){d,NULL},at,&o,&s);
+    if (rc != AX_OK) return rc;
+    FitMark *m = e->prediction;
+    if (m && same_address(m->point,at)) e->prediction = NULL;
+    else m = new_mark(e->count);
+    if (!m) return AX_MEMORY;
+    m->point = at;
+    for (size_t i = 0; i < e->count; ++i) {
+        if (m->pixels[i].depth) continue;
+        AxScene scene = {d,e->fits[i].edit};
+        AxLocation p = at;
+        p.state = scene.edit->state;
+        AxPixel pixel;
+        rc = ax_design_project(scene,p,&pixel);
+        if (rc == AX_BEHIND) continue;
+        if (rc != AX_OK) {
+            free(m);
+            return rc;
+        }
+        if (in_frame(&d->reference,pixel)) m->pixels[i] = pixel;
+    }
+    *out = m;
+    return AX_OK;
+}
+
+/* Only crossing zero changes membership in the next search. */
+static void update_miss(AxFitEvidence *e, size_t i, int before, int after) {
+    if (before == after) return;
+    if (after) {
+        if (e->misses[i]++ == 0) --e->remaining;
+    } else if (--e->misses[i] == 0) ++e->remaining;
+}
+
+static int set_mark(AxFitEvidence *e, FitMark **slot, AxLocation at,
+                    double x, double y, double tolerance, double *gaps) {
+    FitMark *old = *slot, *m = old;
+    if (!old || !same_address(old->point,at)) {
+        int rc = predict_mark(e,at,&m);
+        if (rc != AX_OK) return rc;
+    }
+    for (size_t i = 0; i < e->count; ++i) {
+        AxPixel p = m->pixels[i];
+        double gap = p.depth ? hypot(p.x-x,p.y-y) : INFINITY;
+        if (gaps) gaps[i] = gap;
+        update_miss(e,i,old && mark_gap(old,i) > old->tolerance,gap > tolerance);
+    }
+    m->x = x;
+    m->y = y;
+    m->tolerance = tolerance;
+    if (old != m) {
+        m->next = old ? old->next : NULL;
+        *slot = m;
+        free(old);
+    }
+    return AX_OK;
+}
+
+int ax_match_fits(AxFitEvidence *e, AxLocation at, double x, double y,
+                  double tolerance, double *gaps) {
+    if (!e || !isfinite(tolerance) || tolerance < 0) return AX_INVALID;
+    const AxReference *ref = &e->design->reference;
+    if (!(x >= 0 && x <= ref->width && y >= 0 && y <= ref->height)) return AX_INVALID;
+    if (e->fits[0].edit->source != e->design->info.state) return AX_STALE;
+    return set_mark(e,mark_slot(e,at),at,x,y,tolerance,gaps);
+}
+
+int ax_fit_tolerance(AxFitEvidence *e, AxLocation at, double tolerance) {
+    if (!e || !isfinite(tolerance) || tolerance < 0) return AX_INVALID;
+    if (e->fits[0].edit->source != e->design->info.state) return AX_STALE;
+    FitMark *m = *mark_slot(e,at);
+    if (!m) return AX_INCOMPLETE;
+    for (size_t i = 0; i < e->count; ++i) {
+        double gap = mark_gap(m,i);
+        update_miss(e,i,gap > m->tolerance,gap > tolerance);
+    }
+    m->tolerance = tolerance;
+    return AX_OK;
+}
+
+int ax_rebind_fit_mark(AxFitEvidence *e, AxLocation from, AxLocation to, double *gaps) {
+    if (!e) return AX_INVALID;
+    if (e->fits[0].edit->source != e->design->info.state) return AX_STALE;
+    FitMark **slot = mark_slot(e,from);
+    FitMark *m = *slot;
+    if (!m) return AX_INCOMPLETE;
+    if (*mark_slot(e,to)) return AX_OCCUPIED;
+    return set_mark(e,slot,to,m->x,m->y,m->tolerance,gaps);
+}
+
+int ax_remove_fit_mark(AxFitEvidence *e, AxLocation point) {
+    if (!e) return AX_INVALID;
+    if (e->fits[0].edit->source != e->design->info.state) return AX_STALE;
+    FitMark **slot = mark_slot(e,point);
+    FitMark *m = *slot;
+    if (!m) return AX_INCOMPLETE;
+    for (size_t i = 0; i < e->count; ++i)
+        update_miss(e,i,mark_gap(m,i) > m->tolerance,0);
+    *slot = m->next;
+    free(m);
+    return AX_OK;
+}
+
 /* A fit changes one definition and possibly several placements. Resolve
    those dependencies once per occurrence, outside the material samples. */
 typedef struct {
     const AxAttachment *link;
     const AxSpan *changed;
+    size_t fit;
     double station;
     AxProfile profile;
     AxPixel pixel;
@@ -847,8 +1040,7 @@ static int compare_point(const AxReference *ref, const AxOccurrence *o, const Ax
         int rc = ax_project(ref,world,&view->pixel);
         if (rc == AX_BEHIND) return AX_OK;
         if (rc != AX_OK) return rc;
-        AxPixel p = view->pixel;
-        if (p.x < 0 || p.x > ref->width || p.y < 0 || p.y > ref->height) return AX_OK;
+        if (!in_frame(ref,view->pixel)) return AX_OK;
     }
 
     AxFitComparison here = {.point=at,.candidate=index,.min_px=DBL_MAX};
@@ -860,8 +1052,8 @@ static int compare_point(const AxReference *ref, const AxOccurrence *o, const Ax
             if (gap < best->min_px) return AX_OK;
             if (gap < here.min_px) {
                 here.min_px = gap;
-                here.closest[0] = j;
-                here.closest[1] = i;
+                here.closest[0] = views[j].fit;
+                here.closest[1] = views[i].fit;
             }
             if (gap > here.max_px) here.max_px = gap;
         }
@@ -869,22 +1061,18 @@ static int compare_point(const AxReference *ref, const AxOccurrence *o, const Ax
     if (best->point.state && here.min_px == best->min_px && here.max_px <= best->max_px)
         return AX_OK;
     *best = here;
-    for (size_t i = 0; i < count; ++i) pixels[i] = views[i].pixel;
+    for (size_t i = 0; i < count; ++i) pixels[views[i].fit] = views[i].pixel;
     return AX_OK;
 }
 
-int ax_distinguish_fits(const AxDesign *d, const AxGuideFit *fits, size_t count,
-                        const AxLocation *points, size_t npoints,
-                        AxFitComparison *out, AxPixel *pixels) {
-    if (!d || !fits || count < 2 || (npoints && !points) || !out || !pixels)
-        return AX_INVALID;
-    for (size_t i = 0; i < count; ++i) {
-        const AxDesignEdit *edit = fits[i].edit;
-        if (!edit || !edit->fitted.state) return AX_INVALID;
-        if (edit->source != d->info.state) return AX_STALE;
-    }
+static int distinguish(const AxDesign *d, const AxGuideFit *fits, size_t total,
+                       AxFitEvidence *e, const AxLocation *points, size_t npoints,
+                       AxFitComparison *out, AxPixel *pixels) {
+    size_t count = e ? e->remaining : total;
     FitView *views = calloc(count,sizeof *views);
     if (!views) return AX_MEMORY;
+    for (size_t i = 0, j = 0; i < total; ++i)
+        if (!e || !e->misses[i]) views[j++].fit = i;
     AxScene accepted = {d,NULL};
     AxFitComparison best = {0};
     int rc = AX_OK;
@@ -902,7 +1090,7 @@ int ax_distinguish_fits(const AxDesign *d, const AxGuideFit *fits, size_t count,
         const AxAttachment *link = joint(accepted,o->id);
         int affected = 0;
         for (size_t i = 0; i < count; ++i) {
-            AxScene scene = {d,fits[i].edit};
+            AxScene scene = {d,fits[views[i].fit].edit};
             views[i].station = -1;
             views[i].link = joint(scene,o->id);
             views[i].changed = shape_changed(scene,o) ? scene.edit->definition : NULL;
@@ -929,13 +1117,45 @@ int ax_distinguish_fits(const AxDesign *d, const AxGuideFit *fits, size_t count,
         AxLocation seed = fits[0].edit->fitted;
         for (size_t i = 0; i < n && rc == AX_OK; ++i) {
             AxLocation at = {d->info.state,o->id,s->id,probes[i].u,probes[i].v};
-            if (at.occurrence == seed.occurrence && at.u == seed.u && at.v == seed.v) continue;
+            if (same_address(at,seed) || (e && *mark_slot(e,at))) continue;
             rc = compare_point(&d->reference,o,s,at,SIZE_MAX,views,count,&best,pixels);
         }
     }
     free(views);
     if (rc == AX_OK) *out = best;
     return rc;
+}
+
+int ax_distinguish_fits(const AxDesign *d, const AxGuideFit *fits, size_t count,
+                        const AxLocation *points, size_t npoints,
+                        AxFitComparison *out, AxPixel *pixels) {
+    if (count < 2 || (npoints && !points) || !out || !pixels) return AX_INVALID;
+    int rc = check_fits(d,fits,count);
+    if (rc != AX_OK) return rc;
+    return distinguish(d,fits,count,NULL,points,npoints,out,pixels);
+}
+
+int ax_distinguish_remaining(AxFitEvidence *e, const AxLocation *points, size_t npoints,
+                             AxFitComparison *out, const AxPixel **pixels) {
+    if (!e || (npoints && !points) || !out || !pixels) return AX_INVALID;
+    if (e->fits[0].edit->source != e->design->info.state) return AX_STALE;
+    if (e->remaining < 2) {
+        *out = (AxFitComparison){0};
+        *pixels = NULL;
+        return AX_OK;
+    }
+    FitMark *m = new_mark(e->count);
+    if (!m) return AX_MEMORY;
+    int rc = distinguish(e->design,e->fits,e->count,e,points,npoints,out,m->pixels);
+    if (rc != AX_OK) {
+        free(m);
+        return rc;
+    }
+    free(e->prediction);
+    m->point = out->point;
+    e->prediction = m;
+    *pixels = m->point.state ? m->pixels : NULL;
+    return AX_OK;
 }
 
 int ax_shared_height(const AxDesign *d, AxLocation at, double value, AxDesignEdit **out) {

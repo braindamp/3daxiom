@@ -1,6 +1,6 @@
 # 3daxiom
 
-**21 December 2026 · Find where competing shapes predict different image positions**
+**21 December 2026 · Use each image observation to choose what to inspect next**
 
 3daxiom aims to make thinking about a three-dimensional object and creating it one continuous act. Neuralese is the proposed thin interface between a multimodal model and an editable spatial world.
 
@@ -32,6 +32,6 @@ Read [LIVE_HANDOVER.md](LIVE_HANDOVER.md#resume-here) first for standing instruc
 
 **Working with repeated parts.** [Pick a visible occurrence](SPEC.md#select-in-context) and use the returned handle to move it, resize its shared definition or give it a local radius. A preview identifies the affected parts before acceptance. [Attach two selected points](SPEC.md#one-way-attachments) to keep them together as either shape changes. [Fit a selected point to an image guide](SPEC.md#image-guided-assembly-fitting) by changing a shared radius or height on a connected part. [Select a model point directly from image coordinates](SPEC.md#calibrated-image-selection) without a separate inspection render. Use `design fits POINT` to discover feasible changes and `design use-fit ID` to preview each one before choosing.
 
-**Choosing what to look at next.** When several changes fit the same guide, [compare their predictions](SPEC.md#distinguishing-fits) with `design distinguish`. It suggests another point to inspect and shows where each shape would put it in the image. If you recognise that point in the source, `design match POINT X Y TOL_PX` reports which predictions agree within your tolerance. All choices remain available.
+**Choosing what to look at next.** When several changes fit the same guide, [compare their predictions](SPEC.md#distinguishing-fits) with `design distinguish`. It suggests another point to inspect and shows where each shape would put it in the image. If you recognise that point in the source, `design match POINT X Y TOL_PX` records the observation. Run `design distinguish` again to compare only the fits consistent with every mark. Revise a tolerance with `design match POINT TOL_PX` or withdraw a mark with `design unmatch POINT`. All original fits remain available for preview and explicit acceptance.
 
 Work only on `main`. Keep the live handover current. No new test cases or test runs during fundamental development unless a critical blocker can only be resolved by testing. The historical `m0/` comparison material is suspended. Conserve development credits. Build efficiently while preserving creative freedom. Keep hardware constraints and resource management out of the product design.
