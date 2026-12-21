@@ -317,6 +317,16 @@ This is the kind of exchange we want to make possible. A visual judgment entered
 
 Had the sections been smooth and the break travelled with a reflection in the environment, the productive next step might have been to change **nothing at all** about the wheel. The value of feedback includes the edits it prevents.
 
+### Learning to anticipate the result
+
+**Can each round of feedback teach the intelligence enough to need fewer rounds next time?**
+
+The closer the spatial representation comes to the way an intelligence conceives a form, the easier it may become to connect a visible consequence to the thought that produced it. Every construction choice introduced in translation makes that connection harder to see. If the same concept shapes both what the intelligence imagines and what the engine builds, the intelligence may already have a good sense of how the result will look before it sees a render.
+
+Consider the spoke again. The intelligence imagined a highlight flowing smoothly into the rim. It saw the break, changed how the curvature eased into the join and watched the highlight travel across it. What could it learn that would help it imagine a transition on a car bonnet it has never seen? The transferable knowledge may lie in how a change of curvature shapes a moving reflection under particular lighting.
+
+For future versions, explore how such experience could refine the underlying spatial concepts themselves, through reusable definitions or eventually through model fine-tuning. One sign of progress would be a closer first realisation of an unfamiliar form, with fewer corrective views and the same freedom to edit it. Inspection remains valuable wherever the world can still surprise us.
+
 ## 8. How will we know whether we have achieved Neuralese?
 
 **A language is closer to our intended Neuralese when an AI can translate its understanding into a correct, editable geometric result with less intermediate work.**
