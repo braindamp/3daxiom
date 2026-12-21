@@ -239,6 +239,10 @@ After `design fits`, alternate between `design distinguish` and `design match`. 
 | `design rebind-match POINT NEW_POINT` | Transfer the same image coordinates and tolerance to another unmarked accepted address. |
 | `design unmatch POINT` | Withdraw that observation. |
 
+Append `overlay FILE.svg [SOURCE.png]` to either form of `design distinguish` to see the predictions. On a successful point selection the SVG shows an open ring at each compatible prediction, labelled by original fit ID. It embeds the optional PNG at the calibrated dimensions or leaves the background transparent. The reply gives the file path and compatible count in place of the pixel list. Use the returned point handle with `design match`. No file is written when there is no comparison.
+
+The C viewer’s `ax_write_predictions` takes the calibrated reference, comparison, borrowed pixels, original fit count and first fit ID. It skips zero-depth entries and uses the search coordinates directly.
+
 Automatic selection samples attachment anchors, retained point decisions and quarter intervals along the two boundaries, middle section and any retained section. Each candidate must project at positive depth inside the calibrated image for every compatible fit. The [ranking rule](GEOMETRY.md#distinguish-prepared-fits-in-one-image) maximises the closest separation (`min_px`), then the widest (`max_px`). The first candidate wins a remaining tie. The reply returns an accepted handle, the closest original fit IDs and each compatible fit’s predicted pixel. A zero minimum means some predictions coincide. `no_common_projection` means no candidate qualified.
 
 A full match reports each original fit’s gap or `no_projection` and the number agreeing with that mark alone. Every evidence change reports `compatible` followed by the count and IDs agreeing with all marks. With fewer than two, `design distinguish` reports `one_compatible_fit` or `no_compatible_fit`. The caller supplies the correspondence. Visibility remains unknown.

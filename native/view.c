@@ -909,12 +909,12 @@ static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *
     return !ferror(file);
 }
 
-static int start_comparison(FILE *file, const AxReference *r, FILE *image) {
+static int start_comparison(FILE *file, const AxReference *r, FILE *image, const char *legend) {
     if (!r->image) return 0;
     fprintf(file, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%" PRIu32
             "\" height=\"%" PRIu32 "\" viewBox=\"0 0 %" PRIu32 " %" PRIu32 "\">\n"
-            "<title>Image %" PRIu64 " | blue accepted, orange proposed | visibility unknown</title>\n",
-            r->width, r->height, r->width, r->height, r->image);
+            "<title>Image %" PRIu64 " | %s | visibility unknown</title>\n",
+            r->width, r->height, r->width, r->height, r->image, legend);
     if (image && !backdrop(file, image, r)) return 0;
     return 1;
 }
@@ -931,7 +931,7 @@ int ax_compare(FILE *file, const AxSpan *s, const AxSpan *next, FILE *image) {
     const AxReference *r = next ? &next->reference : &s->reference;
     AxPose pose = ax_identity_pose();
     AxPoint origin = {0};
-    return start_comparison(file,r,image) &&
+    return start_comparison(file,r,image,"blue accepted, orange proposed") &&
            layer(file,s,r,"#087ad9",pose,origin) &&
            (!next || layer(file,next,r,"#ed6200",pose,origin)) &&
            finish_comparison(file,r);
@@ -960,7 +960,7 @@ static int scene_layer(FILE *file, AxScene scene, const AxReference *ref) {
 int ax_compare_scene(FILE *file, AxScene scene, FILE *image) {
     AxReference ref;
     if (!file || ax_scene_reference(scene,&ref) != AX_OK) return 0;
-    if (!start_comparison(file,&ref,image) ||
+    if (!start_comparison(file,&ref,image,"blue accepted, orange proposed") ||
         !scene_layer(file,(AxScene){scene.design,NULL},&ref) ||
         (scene.edit && !scene_layer(file,scene,&ref))) return 0;
     AxPixel start, hit;
@@ -971,4 +971,98 @@ int ax_compare_scene(FILE *file, AxScene scene, FILE *image) {
                 start.x,start.y,hit.x,hit.y);
     }
     return finish_comparison(file,&ref);
+}
+
+/* Move the labels, never the predictions. Try nearby positions on both
+   sides of a cluster before moving farther away. */
+typedef struct {
+    AxPixel pixel;
+    uint64_t id;
+    double x, y, half_width;
+} FitLabel;
+
+static void place_label(FitLabel *labels, size_t count, size_t i,
+                        const AxReference *r, double em) {
+    FitLabel *label = labels+i;
+    double w = label->half_width, h = .78*em;
+    size_t best = SIZE_MAX;
+    for (size_t row = 0; row <= count; ++row) {
+        double dy = (1.9 + 1.8*row)*em;
+        for (int k = 0; k < 6; ++k) {
+            double dx = (k/2 == 0 ? 1 : k/2 == 1 ? -1 : 0)*(w+.8*em);
+            double x = fmax(w,fmin(r->width-w,label->pixel.x+dx));
+            double y = fmax(h,fmin(r->height-h,label->pixel.y+(k%2 ? dy : -dy)));
+            size_t overlaps = 0;
+            for (size_t j = 0; j < count; ++j) {
+                const FitLabel *q = labels+j;
+                if (fabs(x-q->pixel.x) < w+.55*em && fabs(y-q->pixel.y) < h+.55*em)
+                    ++overlaps;
+                if (j < i && fabs(x-q->x) < w+q->half_width+.15*em &&
+                    fabs(y-q->y) < 2*h+.15*em) ++overlaps;
+            }
+            if (overlaps < best) {
+                best = overlaps;
+                label->x = x;
+                label->y = y;
+                if (!best) return;
+            }
+        }
+    }
+}
+
+int ax_write_predictions(FILE *file, const AxReference *r,
+                         const AxFitComparison *comparison, const AxPixel *pixels,
+                         size_t count, uint64_t first_id, FILE *image) {
+    if (!file || !r || !comparison || !comparison->point.state || !pixels || !count) return 0;
+    if (!start_comparison(file,r,image,"predicted positions by fit ID")) return 0;
+    AxLocation at = comparison->point;
+    fprintf(file,"<g data-occurrence=\"%" PRIu64 "\" data-definition=\"%" PRIu64
+            "\" data-u=\"%.17g\" data-v=\"%.17g\">\n",at.occurrence,at.definition,at.u,at.v);
+
+    double side = fmin(r->width,r->height);
+    double em = fmin(side/12,fmax(13,side/50));
+    FitLabel *labels = calloc(count,sizeof *labels);
+    if (!labels) return 0;
+    size_t n = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!pixels[i].depth) continue;
+        uint64_t id = first_id+i;
+        int digits = snprintf(NULL,0,"%" PRIu64,id);
+        labels[n++] = (FitLabel){.pixel=pixels[i],.id=id,.half_width=(1.75+.32*digits)*em};
+    }
+    for (size_t i = 0; i < n; ++i) place_label(labels,n,i,r,em);
+
+    /* Open centres leave the source visible. A dark outline keeps the
+       coloured leaders readable on light and dark parts of a photograph. */
+    static const char *const inks[] = {"#50e5ff","#ffbd49","#f49dff","#8ef595","#ff8787"};
+    for (size_t i = 0; i < n; ++i) {
+        const FitLabel *l = labels+i;
+        const char *ink = inks[l->id % (sizeof inks / sizeof *inks)];
+        double x = l->pixel.x, y = l->pixel.y;
+        double dx = l->x-x, dy = l->y-y, length = hypot(dx,dy);
+        double radius = .32*em;
+        fprintf(file,"<g data-fit=\"%" PRIu64 "\" fill=\"none\">",l->id);
+        for (int pass = 0; pass < 2; ++pass) {
+            fprintf(file,"<g stroke=\"%s\" stroke-width=\"%.6g\">",
+                    pass ? ink : "#101826",em*(pass ? .12 : .24));
+            if (length > radius)
+                fprintf(file,"<path d=\"M%.17g %.17gL%.17g %.17g\"/>",
+                        x+radius*dx/length,y+radius*dy/length,l->x,l->y);
+            fprintf(file,"<circle cx=\"%.17g\" cy=\"%.17g\" r=\"%.6g\"/></g>",x,y,radius);
+        }
+        fputs("</g>\n",file);
+    }
+    fprintf(file,"<g font-family=\"monospace\" font-weight=\"bold\" font-size=\"%.6g\""
+            " text-anchor=\"middle\">\n",em);
+    for (size_t i = 0; i < n; ++i) {
+        const FitLabel *l = labels+i;
+        const char *ink = inks[l->id % (sizeof inks / sizeof *inks)];
+        fprintf(file,"<rect x=\"%.8g\" y=\"%.8g\" width=\"%.8g\" height=\"%.8g\""
+                " rx=\"%.6g\" fill=\"#101826\" stroke=\"%s\" stroke-width=\"%.6g\"/>"
+                "<text x=\"%.8g\" y=\"%.8g\" fill=\"%s\">Fit %" PRIu64 "</text>\n",
+                l->x-l->half_width,l->y-.78*em,2*l->half_width,1.56*em,
+                .4*em,ink,.1*em,l->x,l->y+.34*em,ink,l->id);
+    }
+    free(labels);
+    return fputs("</g></g></svg>\n",file) >= 0 && !ferror(file);
 }

@@ -79,7 +79,8 @@ static const char help[] =
     " | design attach CHILD PARENT | design detach CHILD | design orient HANDLE (AXIS_XYZ)x3"
     " | design camera IMAGE W H Qx12 | design guide ID X0 Y0 X1 Y1"
     " | design project HANDLE | design compare FILE.svg [SOURCE.png]"
-    " | design fits POINT | design distinguish [POINT ...] | design match POINT [X Y] TOL_PX"
+    " | design fits POINT | design distinguish [POINT ...] [overlay FILE.svg [SOURCE.png]]"
+    " | design match POINT [X Y] TOL_PX"
     " | design rebind-match POINT NEW_POINT | design unmatch POINT | design use-fit ID"
     " | design radius-response|height-response POINT OWNER | design fit-radius|fit-height POINT [OWNER]"
     " | design move HANDLE X Y Z | design pose HANDLE X Y Z (AXIS_XYZ)x3"
@@ -1397,10 +1398,36 @@ static void print_compatible(const Session *s)
     puts(" visibility unknown");
 }
 
+static const char *prediction_overlay(const char *path, const char *background,
+                                      const AxReference *ref, const AxFitComparison *result,
+                                      const AxPixel *pixels, size_t count, uint64_t first)
+{
+    FILE *f = fopen(path,"wbx");
+    if (!f) return errno == EEXIST ? "file_exists" : "create_failed";
+    FILE *source = background ? fopen(background,"rb") : NULL;
+    int ok = (!background || source) &&
+             ax_write_predictions(f,ref,result,pixels,count,first,source);
+    if (source && fclose(source) != 0) ok = 0;
+    if (fclose(f) != 0 || !ok) {
+        remove(path);
+        return "overlay_failed check source PNG and calibrated dimensions";
+    }
+    return NULL;
+}
+
 static const char *distinguish_fits(Session *s, int n, char **a)
 {
     if (s->edit && !s->selected_fit) return "proposal_pending";
     if (!s->evidence) return "fits_required";
+    const char *overlay = NULL, *background = NULL;
+    for (int i = 0; i < n; ++i) {
+        if (strcmp(a[i],"overlay")) continue;
+        if (n-i != 2 && n-i != 3) return "syntax";
+        overlay = a[i+1];
+        if (n-i == 3) background = a[i+2];
+        n = i;
+        break;
+    }
     size_t remaining = ax_compatible_count(s->evidence);
     if (remaining < 2) {
         printf("ok design distinguish %s",remaining ? "one_compatible_fit" : "no_compatible_fit");
@@ -1421,8 +1448,13 @@ static const char *distinguish_fits(Session *s, int n, char **a)
     AxFitComparison result;
     rc = ax_distinguish_remaining(s->evidence,n ? points : NULL,n,&result,&pixels);
     if (rc != AX_OK) return core_error(rc);
-    printf("ok design distinguish %s image %" PRIu64,n ? "supplied" : "sampled",ref.image);
     AxLocation at = result.point;
+    uint64_t first = s->fit_serial-s->fit_count+1;
+    if (at.state && overlay) {
+        const char *error = prediction_overlay(overlay,background,&ref,&result,pixels,s->fit_count,first);
+        if (error) return error;
+    }
+    printf("ok design distinguish %s image %" PRIu64,n ? "supplied" : "sampled",ref.image);
     if (!at.state) {
         puts(" no_common_projection");
     } else {
@@ -1431,12 +1463,12 @@ static const char *distinguish_fits(Session *s, int n, char **a)
             s->observations[s->serial % HANDLES] = (Observation){.location=at};
             printf(" point @%" PRIu64,++s->serial);
         }
-        uint64_t first = s->fit_serial-s->fit_count+1;
         printf(" occurrence %" PRIu64 " definition %" PRIu64 " u %.17g v %.17g"
                " min_px %.17g max_px %.17g closest %" PRIu64 " %" PRIu64,
                at.occurrence,at.definition,at.u,at.v,result.min_px,result.max_px,
                first+result.closest[0],first+result.closest[1]);
-        for (size_t i = 0; i < s->fit_count; ++i)
+        if (overlay) printf(" overlay %s fits %zu",overlay,remaining);
+        else for (size_t i = 0; i < s->fit_count; ++i)
             if (ax_fit_compatible(s->evidence,i))
                 printf(" fit %" PRIu64 " pixel %.17g %.17g",first+i,pixels[i].x,pixels[i].y);
         puts(" visibility unknown");

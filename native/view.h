@@ -63,6 +63,12 @@ int ax_compare(FILE *file, const AxSpan *accepted, const AxSpan *proposed,
 /* The scene reference supplies one world camera for both layers.
    With an edit, overlay the occurrences whose geometry or placement changes. */
 int ax_compare_scene(FILE *file, AxScene scene, FILE *background);
+/* Label the predictions from a single comparison in calibrated pixels.
+   Pass the full original list length and the ID of its first fit. Zero
+   depth skips a fit without renumbering the others. No geometry queries. */
+int ax_write_predictions(FILE *file, const AxReference *reference,
+                         const AxFitComparison *comparison, const AxPixel *pixels,
+                         size_t count, uint64_t first_id, FILE *background);
 /* OBJ uses the C numeric locale, millimetres, triangle winding along du
    cross dv and one UV per vertex. Both axes include response knots. */
 int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file);

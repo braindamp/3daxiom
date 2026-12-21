@@ -1,6 +1,6 @@
 # 3daxiom · Live handover
 
-**21 December 2026 · Progressive fit comparison compiled**
+**21 December 2026 · Prediction overlay compiled**
 
 ## Resume here
 
@@ -52,9 +52,11 @@ Rebuild C clients for the added attachment count in `AxDesignInfo`. Runtime beha
 
 Use `design match POINT TOL_PX` to change only the tolerance, `design rebind-match POINT NEW_POINT` to move the correspondence or `design unmatch POINT` to withdraw it. The [C design API](include/axiom_design.h) keeps predictions and disagreement counts in transient `AxFitEvidence`. Clearing the fits releases the evidence. The author still identifies the image feature. Visibility remains unknown.
 
-**Build status.** The C library and CLI compiled with warnings as errors through progressive fit comparison. No tests created or run. Runtime behaviour remains unverified. Rust remains uncompiled.
+**Step 8 · See the predicted difference.** Append `overlay FILE.svg [SOURCE.png]` to `design distinguish` with or without candidate points. The viewer draws the compatible fits at the pixels returned by the search and labels them by original ID. The reply gives the accepted point handle for `design match`. A supplied PNG stays at its calibrated dimensions. Omitting it gives a transparent overlay. The author still decides whether the feature is present and where it appears.
 
-**Proposed next on High** — show the predicted positions for the suggested point directly over the calibrated image, labelled by original fit ID. Reuse the comparison pixels and accepted handle so the intelligence can inspect the difference and supply a mark without translating a list of coordinates into a visual comparison.
+**Build status.** The C library and CLI compiled with warnings as errors through the prediction overlay. No tests created or run. Runtime behaviour remains unverified. Rust remains uncompiled.
+
+**Proposed next on High** — let the author indicate the observed feature directly on the comparison image. Keep the source pixel and material handle together so the author can supply evidence without transcribing coordinates. Predicted markers alone supply no evidence.
 
 **M1.4 interaction.** A partial [draft](SPEC.md#cli-draft) can become a single proposal. Compare [alternatives](SPEC.md#alternatives-and-selective-acceptance), inspect a particular rendering and adopt one property for a fresh preview under the accepted protections. A preview is neither a persistent identity nor independent evidence. Drafts and alternatives remain transient. Selective adoption needs an existing accepted base. Rust source is updated but uncompiled.
 

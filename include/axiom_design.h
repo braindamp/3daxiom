@@ -149,8 +149,9 @@ int ax_remove_fit_mark(AxFitEvidence *evidence, AxLocation point);
 size_t ax_compatible_count(const AxFitEvidence *evidence);
 int ax_fit_compatible(const AxFitEvidence *evidence, size_t index);
 /* Rank only fits consistent with every mark. Automatic sampling skips
-   marked addresses. Borrowed pixels are indexed by original fit, valid
-   for compatible fits until the next search, evidence change or release.
+   marked addresses. Borrowed pixels are indexed by original fit, with
+   depth zero for excluded fits. Valid until the next search, evidence
+   change or release.
    Fewer than two compatible fits or no common projection gives zero state. */
 int ax_distinguish_remaining(AxFitEvidence *evidence, const AxLocation *points,
                              size_t npoints, AxFitComparison *out, const AxPixel **pixels);
