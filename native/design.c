@@ -1,11 +1,12 @@
 #include "design.h"
+#include "projection.h"
 #include "state.h"
 #include "vector.h"
 #include <float.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum Change { ADD, POSE, RADIUS, HEIGHT, LOCAL, JOIN };
+enum Change { ADD, POSE, RADIUS, HEIGHT, LOCAL, JOIN, REFERENCE };
 
 /* Overlay one changed owner. Only ADD can introduce both kinds at once.
    No pointer into the accepted arrays survives in an edit. */
@@ -13,6 +14,8 @@ struct AxDesignEdit {
     uint64_t source, state;
     enum Change change;
     AxOccurrence occurrence;
+    AxReference reference;
+    AxPixel start, hit; /* transient evidence for a one-time fit */
     size_t count;
     AxAttachment *joins;
     int has_definition;
@@ -86,7 +89,7 @@ int ax_design_info(AxScene scene, AxDesignInfo *out) {
     if (e) {
         if (e->source != info.state) return AX_STALE;
         info.state = e->state;
-        info.attachments = e->count;
+        if (e->change != REFERENCE) info.attachments = e->count;
         ++info.revision;
         if (e->change == ADD) {
             ++info.occurrences;
@@ -95,6 +98,24 @@ int ax_design_info(AxScene scene, AxDesignInfo *out) {
     }
     *out = info;
     return AX_OK;
+}
+
+int ax_scene_reference(AxScene scene, AxReference *out) {
+    if (!out) return AX_INVALID;
+    AxDesignInfo info;
+    int status = ax_design_info(scene,&info);
+    if (status != AX_OK) return status;
+    *out = scene.edit && scene.edit->change == REFERENCE ?
+           scene.edit->reference : scene.design->reference;
+    return AX_OK;
+}
+
+int ax_design_project(AxScene scene, AxLocation at, AxPixel *out) {
+    AxReference ref;
+    AxPoint point;
+    int status = ax_scene_reference(scene,&ref);
+    if (status == AX_OK) status = ax_world_point(scene,at,&point);
+    return status == AX_OK ? ax_project(&ref,point,out) : status;
 }
 
 static size_t definition_index(const AxDesign *d, uint64_t id) {
@@ -137,6 +158,7 @@ static double radius(const AxSpan *s, const AxOccurrence *o) {
 }
 
 static const AxAttachment *joint(AxScene scene, uint64_t child) {
+    if (scene.edit && scene.edit->change == REFERENCE) scene.edit = NULL;
     size_t n = scene.edit ? scene.edit->count : scene.design->info.attachments;
     const AxAttachment *links = scene.edit ? scene.edit->joins : scene.design->joins;
     for (size_t i = 0; i < n; ++i)
@@ -293,6 +315,10 @@ static int resolve_joins(AxScene scene, AxAttachment *links, size_t count) {
 
 int ax_design_restore(AxDesign *d) {
     if (!d->info.id || !d->info.revision || d->info.state) return AX_INVALID;
+    if (d->reference.image) {
+        int status = ax_check_reference(&d->reference);
+        if (status != AX_OK) return status;
+    }
     for (size_t i = 0; i < d->info.definitions; ++i) {
         const AxSpan *s = &d->definitions[i];
         /* The embedded record reader has already restored each span. */
@@ -502,9 +528,21 @@ static int propose(const AxDesign *d, enum Change change, const AxOccurrence *o,
         if (status == AX_OK && change == ADD)
             status = ax_new_state(&edit->definition->state,1);
     }
-    if (status == AX_OK) status = preview_joins(d,edit,add);
+    if (status == AX_OK && change != REFERENCE) status = preview_joins(d,edit,add);
     if (status == AX_OK) *out = edit;
     else ax_edit_free(edit);
+    return status;
+}
+
+int ax_design_reference(const AxDesign *d, AxReference reference, AxDesignEdit **out) {
+    if (!d || !out) return AX_INVALID;
+    int status = ax_check_reference(&reference);
+    if (status != AX_OK) return status;
+    if (d->reference.image == reference.image &&
+        (d->reference.width != reference.width || d->reference.height != reference.height))
+        return AX_INVALID;
+    status = propose(d,REFERENCE,NULL,NULL,NULL,out);
+    if (status == AX_OK) (*out)->reference = reference;
     return status;
 }
 
@@ -627,6 +665,48 @@ int ax_shared_radius(const AxDesign *d, AxLocation at, double value, AxDesignEdi
     return dimension(d,at,value,RADIUS,out);
 }
 
+int ax_design_fit_radius(const AxDesign *d, AxLocation point, AxLocation owner,
+                         AxDesignEdit **out) {
+    if (!d || !out) return AX_INVALID;
+    AxScene accepted = {d,NULL};
+    AxRadiusResponse response;
+    int status = ax_world_radius_response(accepted,point,owner,&response);
+    if (status != AX_OK) return status;
+    AxPoint world;
+    status = ax_world_point(accepted,point,&world);
+    if (status != AX_OK) return status;
+    AxGuideStep step;
+    double radius;
+    status = ax_radius_on_guide(&d->reference,world,response,&step,&radius);
+    if (status != AX_OK) return status;
+
+    /* Only the shared dimension changes. Revisit the same material point
+       after the ordinary edit has resolved all dependent placements. */
+    AxDesignEdit *edit;
+    status = ax_shared_radius(d,owner,radius,&edit);
+    if (status != AX_OK) return status;
+    AxScene preview = {d,edit};
+    AxLocation candidate;
+    status = ax_locate(preview,point.occurrence,point.u,point.v,&candidate);
+    if (status == AX_OK) status = ax_world_point(preview,candidate,&world);
+    if (status == AX_OK) status = ax_check_segment(&d->reference,world,&step);
+    if (status != AX_OK) {
+        ax_edit_free(edit);
+        return status;
+    }
+    edit->start = step.start;
+    edit->hit = step.hit;
+    *out = edit;
+    return AX_OK;
+}
+
+int ax_fit_pixels(const AxDesignEdit *edit, AxPixel *before, AxPixel *after) {
+    if (!edit || !edit->hit.depth || !before || !after) return 0;
+    *before = edit->start;
+    *after = edit->hit;
+    return 1;
+}
+
 int ax_shared_height(const AxDesign *d, AxLocation at, double value, AxDesignEdit **out) {
     return dimension(d,at,value,HEIGHT,out);
 }
@@ -680,6 +760,12 @@ int ax_design_accept(AxDesign *d, const AxDesignEdit *e) {
     if (status == AX_OK && e->has_definition) status = ax_new_state(&span_state,0);
     if (status == AX_OK && e->change == ADD) status = reserve_addition(d,e->has_definition);
     if (status != AX_OK) return status;
+    if (e->change == REFERENCE) {
+        d->reference = e->reference;
+        d->info.state = state;
+        ++d->info.revision;
+        return AX_OK;
+    }
     if (e->count > d->info.attachments) {
         AxAttachment *links = realloc(d->joins,e->count*sizeof *links);
         if (!links) return AX_MEMORY;

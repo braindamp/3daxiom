@@ -10,7 +10,7 @@ fn run(command: &mut Command) {
 }
 
 fn main() {
-    for path in ["include/axiom.h", "native/vector.h", "native/state.h", "native/axiom.c", "native/projection.c"] {
+    for path in ["include/axiom.h", "native/vector.h", "native/state.h", "native/projection.h", "native/axiom.c", "native/projection.c"] {
         println!("cargo:rerun-if-changed={path}");
     }
     for tool in ["CC", "AR"] {

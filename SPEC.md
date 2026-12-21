@@ -212,9 +212,19 @@ Use `design orient HANDLE (AXIS_XYZ)x3` to change the three world axes while pre
 
 The C equivalents are `ax_design_attach`, `ax_design_orient`, `ax_design_detach` and `ax_world_radius_response`. Read the endpoints and current join position with `ax_design_attachment`. Rebuild clients for the attachment count added to `AxDesignInfo`.
 
+## Image-guided assembly fitting
+
+A design owns one calibrated world camera and an optional finite guide. Each definition keeps its own local camera and guide. Supply `design camera IMAGE W H Qx12` using the existing row-major pinhole convention, then `design guide ID X0 Y0 X1 Y1`. Accept each proposal before selecting points. Read the matrix with `design camera` or `design inspect camera`.
+
+Use `design fit-radius POINT [OWNER]` to bring a selected material point onto the guide once. Both handles belong to the accepted design. OWNER selects the defining cylinder and defaults to POINT. The [world radius response](GEOMETRY.md#carry-a-dimension-through-a-join) includes motion through attachments. The engine solves for the shared radius, recomputes the assembly and checks that the projected point lands on the finite segment at positive depth. The proposal reports both pixels, their distances to the guide and the affected parts. Acceptance changes only the shared radius. Later edits remain free of this correspondence.
+
+`design project HANDLE` compares the same material address before and after a proposal through one camera. `design compare FILE.svg [SOURCE.png]` overlays accepted geometry in blue and changed or added parts in orange. Circles mark the selected point before and after a fit. The caller supplies the optional original PNG at the calibrated size. Wireframes and projected points do not establish visibility.
+
+C clients use `ax_design_reference`, `ax_scene_reference`, `ax_design_project`, `ax_design_fit_radius`, `ax_fit_pixels` and `ax_compare_scene`.
+
 ## What crosses a session boundary
 
-[Design persistence](native/document.h) uses a separate `3daxiom design 2 mm` envelope. `ax_design_save` writes each accepted definition once as a V9 span, followed by occurrences with stable IDs, definition references, poses and any explicit radius and origin. `ax_design_load` restores fresh observation states. Free placements store translation. Attached placements store the parent ID and both material addresses. Reload derives the translation and accepts V1 designs as free placements. Standalone span files continue to use `ax_save` and `ax_load`.
+[Design persistence](native/document.h) uses a separate `3daxiom design 3 mm` envelope. `ax_design_save` writes each accepted definition once as a V9 span, followed by occurrences with stable IDs, definition references, poses and any explicit radius and origin. `ax_design_load` restores fresh observation states. Free placements store translation. Attached placements store the parent ID and both material addresses. V3 stores the design reference once after the occurrences. Reload derives attached translations. V1 and V2 designs have no design camera on load. V1 placements are free. Standalone span files continue to use `ax_save` and `ax_load`.
 
 Version 9 records periodicity explicitly for cylinders. Versions 1–8 retain their cuts. Rebuild consumers of AxCylinder, AxTerm and AxProfile. Profile terms now expose knot and local response presence independently of their coordinates.
 

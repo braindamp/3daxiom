@@ -62,6 +62,22 @@ static int write_point(FILE *file, const AxPointDecision *p)
     return 1;
 }
 
+static int write_reference(FILE *file, const AxReference *r)
+{
+    if (fprintf(file, "image %" PRIu64 "\n", r->image) < 0) return 0;
+    if (r->image) {
+        if (fprintf(file, "width %" PRIu32 "\nheight %" PRIu32 "\n", r->width, r->height) < 0)
+            return 0;
+        for (int i = 0; i < 3; ++i)
+            if (fprintf(file, "row %.17g %.17g %.17g\nbias %.17g\n",
+                        r->q[i][0], r->q[i][1], r->q[i][2], r->q[i][3]) < 0) return 0;
+        if (fprintf(file, "guide %" PRIu64 "\n", r->guide) < 0) return 0;
+        if (r->guide && fprintf(file, "x0 %.17g\ny0 %.17g\nx1 %.17g\ny1 %.17g\n",
+                                r->x0, r->y0, r->x1, r->y1) < 0) return 0;
+    }
+    return 1;
+}
+
 static int write_span(FILE *file, const AxSpan *span)
 {
     if (!file || !span || ax_is_preview(span) || ax_validate(span) != AX_OK)
@@ -88,18 +104,7 @@ static int write_span(FILE *file, const AxSpan *span)
         (!write_bend(file, span->frozen[0]) || !write_bend(file, span->frozen[1]))) return 0;
     for (int i = 0; i < AX_POINTS; ++i)
         if (!write_point(file, span->points+i)) return 0;
-    const AxReference *r = &span->reference;
-    if (fprintf(file, "image %" PRIu64 "\n", r->image) < 0) return 0;
-    if (r->image) {
-        if (fprintf(file, "width %" PRIu32 "\nheight %" PRIu32 "\n", r->width, r->height) < 0)
-            return 0;
-        for (int i = 0; i < 3; ++i)
-            if (fprintf(file, "row %.17g %.17g %.17g\nbias %.17g\n",
-                        r->q[i][0], r->q[i][1], r->q[i][2], r->q[i][3]) < 0) return 0;
-        if (fprintf(file, "guide %" PRIu64 "\n", r->guide) < 0) return 0;
-        if (r->guide && fprintf(file, "x0 %.17g\ny0 %.17g\nx1 %.17g\ny1 %.17g\n",
-                                r->x0, r->y0, r->x1, r->y1) < 0) return 0;
-    }
+    if (!write_reference(file,&span->reference)) return 0;
     return fputs("end\n", file) >= 0;
 }
 
@@ -347,7 +352,7 @@ int ax_load(FILE *file, AxSpan *out)
     return 1;
 }
 
-static const char design_header[] = "3daxiom design 2 mm";
+static const char design_header[] = "3daxiom design 3 mm";
 
 static int write_occurrence(FILE *file, const AxOccurrence *o, const AxAttachment *link)
 {
@@ -382,6 +387,7 @@ int ax_design_save(FILE *file, const AxDesign *d)
         if (ax_design_attachment((AxScene){d,NULL},o->id,&link) != AX_OK ||
             !write_occurrence(file,o,&link)) return 0;
     }
+    if (!write_reference(file,&d->reference)) return 0;
     return fputs("end design\n", file) >= 0 && fflush(file) == 0 && !ferror(file);
 }
 
@@ -415,7 +421,8 @@ int ax_design_load(FILE *file, AxDesign **out)
     Line line;
     uint64_t count;
     if (!file || !out || !read_line(file, line)) return 0;
-    int v2 = !strcmp(line,design_header);
+    int v3 = !strcmp(line,design_header);
+    int v2 = v3 || !strcmp(line,"3daxiom design 2 mm");
     if (!v2 && strcmp(line,"3daxiom design 1 mm")) return 0;
     AxDesign *d = calloc(1, sizeof *d);
     if (!d) return 0;
@@ -446,6 +453,7 @@ int ax_design_load(FILE *file, AxDesign **out)
         }
     }
     if (used != d->info.attachments) goto fail;
+    if (v3 && !read_reference(file,&d->reference)) goto fail;
     if (!read_line(file, line) || strcmp(line, "end design") ||
         fgetc(file) != EOF || ferror(file) || ax_design_restore(d) != AX_OK) goto fail;
     *out = d;

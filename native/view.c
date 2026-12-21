@@ -609,6 +609,22 @@ static int draw(AxView *view) {
     return covered;
 }
 
+/* Both inspection cameras use the design's point-relative frame. */
+static int frame(AxScene scene, size_t attachments, const AxOccurrence *o,
+                 AxPose *pose, AxPoint *anchor) {
+    *pose = o->pose;
+    *anchor = (AxPoint){0};
+    if (attachments) {
+        AxAttachment link;
+        if (ax_design_attachment(scene,o->id,&link) != AX_OK) return 0;
+        if (link.parent) {
+            *anchor = link.anchor;
+            pose->translation = link.world;
+        }
+    }
+    return 1;
+}
+
 static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double az, double el) {
     if (size < 128 || size > 2048 || !isfinite(az) || !isfinite(el)) return NULL;
     AxDesignInfo info = {.occurrences=1};
@@ -635,16 +651,7 @@ static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double a
             AxSpan local;
             if (ax_scene_part(scene,i,&o,&local) != AX_OK) goto fail;
             Part *part = view->parts+i;
-            part->pose = o.pose;
-            if (info.attachments) {
-                AxAttachment link;
-                if (ax_design_attachment(scene,o.id,&link) != AX_OK) goto fail;
-                if (link.parent) {
-                    /* Use the same point-relative frame as the design evaluator. */
-                    part->camera.anchor = link.anchor;
-                    part->pose.translation = link.world;
-                }
-            }
+            if (!frame(scene,info.attachments,&o,&part->pose,&part->camera.anchor)) goto fail;
             part->occurrence = o.id;
             if (!sample_part(view,part,&local)) goto fail;
         }
@@ -743,7 +750,8 @@ static int backdrop(FILE *out, FILE *image, const AxReference *r) {
 }
 
 /* Wireframe only. Never infer visibility from the order of SVG elements. */
-static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *ink) {
+static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *ink,
+                 AxPose pose, AxPoint anchor) {
     double u[MAX_ROWS], v[MAX_ROWS];
     unsigned rows, cols;
     material_grid(s, 16, 5, u, v, &rows, &cols);
@@ -758,7 +766,7 @@ static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *
             AxPoint p;
             AxPixel pixel;
             if (ax_evaluate(&profile, v[j], &p) != AX_OK ||
-                ax_project(r, p, &pixel) != AX_OK) return 0;
+                ax_project(r, ax_pose_point(pose,ax_sub(p,anchor)), &pixel) != AX_OK) return 0;
             if (j) fprintf(file, "M%.12g %.12gL%.12g %.12g", left.x, left.y, pixel.x, pixel.y);
             if (i) fprintf(file, "M%.12g %.12gL%.12g %.12g",
                            previous[j].x, previous[j].y, pixel.x, pixel.y);
@@ -770,7 +778,7 @@ static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *
         AxPoint p;
         AxPixel pixel;
         if (ax_point(s, s->points[i].u.station, s->points[i].v, &p) != AX_OK ||
-            ax_project(r, p, &pixel) != AX_OK) return 0;
+            ax_project(r, ax_pose_point(pose,ax_sub(p,anchor)), &pixel) != AX_OK) return 0;
         fprintf(file, "<circle cx=\"%.17g\" cy=\"%.17g\" r=\"5\" stroke-width=\"3\"/>\n",
                 pixel.x, pixel.y);
     }
@@ -778,18 +786,66 @@ static int layer(FILE *file, const AxSpan *s, const AxReference *r, const char *
     return !ferror(file);
 }
 
-int ax_compare(FILE *file, const AxSpan *s, const AxSpan *next, FILE *image) {
-    if (!file || ax_validate(s) != AX_OK || (next && ax_validate(next) != AX_OK)) return 0;
-    const AxReference *r = next ? &next->reference : &s->reference;
+static int start_comparison(FILE *file, const AxReference *r, FILE *image) {
     if (!r->image) return 0;
     fprintf(file, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%" PRIu32
             "\" height=\"%" PRIu32 "\" viewBox=\"0 0 %" PRIu32 " %" PRIu32 "\">\n"
             "<title>Image %" PRIu64 " | blue accepted, orange proposed | visibility unknown</title>\n",
             r->width, r->height, r->width, r->height, r->image);
     if (image && !backdrop(file, image, r)) return 0;
-    if (!layer(file, s, r, "#087ad9") || (next && !layer(file, next, r, "#ed6200"))) return 0;
+    return 1;
+}
+
+static int finish_comparison(FILE *file, const AxReference *r) {
     if (r->guide)
         fprintf(file, "<path stroke=\"#ce0774\" stroke-width=\"2\" d=\"M%.17g %.17gL%.17g %.17g\"/>\n",
                 r->x0, r->y0, r->x1, r->y1);
     return fputs("</svg>\n", file) >= 0 && !ferror(file);
+}
+
+int ax_compare(FILE *file, const AxSpan *s, const AxSpan *next, FILE *image) {
+    if (!file || ax_validate(s) != AX_OK || (next && ax_validate(next) != AX_OK)) return 0;
+    const AxReference *r = next ? &next->reference : &s->reference;
+    AxPose pose = ax_identity_pose();
+    AxPoint origin = {0};
+    return start_comparison(file,r,image) &&
+           layer(file,s,r,"#087ad9",pose,origin) &&
+           (!next || layer(file,next,r,"#ed6200",pose,origin)) &&
+           finish_comparison(file,r);
+}
+
+static int scene_layer(FILE *file, AxScene scene, const AxReference *ref) {
+    AxDesignInfo info;
+    if (ax_design_info(scene,&info) != AX_OK) return 0;
+    for (size_t i = 0; i < info.occurrences; ++i) {
+        AxOccurrence o;
+        AxSpan local;
+        AxPose pose;
+        AxPoint anchor;
+        if (scene.edit) {
+            uint32_t effects;
+            if (ax_design_occurrence(scene,i,&o,&effects) != AX_OK) return 0;
+            if (!(effects & (AX_ADDED | AX_SHAPE_CHANGED | AX_PLACEMENT_CHANGED))) continue;
+        }
+        if (ax_scene_part(scene,i,&o,&local) != AX_OK ||
+            !frame(scene,info.attachments,&o,&pose,&anchor) ||
+            !layer(file,&local,ref,scene.edit ? "#ed6200" : "#087ad9",pose,anchor)) return 0;
+    }
+    return 1;
+}
+
+int ax_compare_scene(FILE *file, AxScene scene, FILE *image) {
+    AxReference ref;
+    if (!file || ax_scene_reference(scene,&ref) != AX_OK) return 0;
+    if (!start_comparison(file,&ref,image) ||
+        !scene_layer(file,(AxScene){scene.design,NULL},&ref) ||
+        (scene.edit && !scene_layer(file,scene,&ref))) return 0;
+    AxPixel start, hit;
+    if (ax_fit_pixels(scene.edit,&start,&hit)) {
+        fprintf(file,"<g fill=\"none\" stroke-width=\"3\">"
+                "<circle cx=\"%.17g\" cy=\"%.17g\" r=\"8\" stroke=\"#087ad9\"/>"
+                "<circle cx=\"%.17g\" cy=\"%.17g\" r=\"5\" stroke=\"#ed6200\"/></g>\n",
+                start.x,start.y,hit.x,hit.y);
+    }
+    return finish_comparison(file,&ref);
 }

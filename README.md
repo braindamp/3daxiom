@@ -1,6 +1,6 @@
 # 3daxiom
 
-**20 December 2026 · Keep selected parts connected as they change**
+**21 December 2026 · Image-guided assembly fitting**
 
 3daxiom aims to make thinking about a three-dimensional object and creating it one continuous act. Neuralese is the proposed thin interface between a multimodal model and an editable spatial world.
 
@@ -30,6 +30,6 @@ Read [LIVE_HANDOVER.md](LIVE_HANDOVER.md#resume-here) first for standing instruc
 
 **First integrated interaction.** Select two points in an inspection view. With the calibrated source and mark in place, `align` can move one onto the guide while holding the other. Compare the projected wireframes, then revise the guide, the correspondence or either point. Visibility remains unknown. Inspect alternatives and adopt one property in a fresh proposal.
 
-**Working with repeated parts.** [Pick a visible occurrence](SPEC.md#select-in-context) and use the returned handle to move it, resize its shared definition or give it a local radius. A preview identifies the affected parts before acceptance. [Attach two selected points](SPEC.md#one-way-attachments) to keep them together as either shape changes. **Next** — use a calibrated image guide to adjust a shared dimension across connected parts.
+**Working with repeated parts.** [Pick a visible occurrence](SPEC.md#select-in-context) and use the returned handle to move it, resize its shared definition or give it a local radius. A preview identifies the affected parts before acceptance. [Attach two selected points](SPEC.md#one-way-attachments) to keep them together as either shape changes. [Fit a selected point to an image guide](SPEC.md#image-guided-assembly-fitting) by changing a shared radius on a connected part. **Next** — select a material point directly from a calibrated image pixel.
 
 Work only on `main`. Keep the live handover current. No new test cases or test runs during fundamental development unless a critical blocker can only be resolved by testing. The historical `m0/` comparison material is suspended. Conserve development credits. Build efficiently while preserving creative freedom. Keep hardware constraints and resource management out of the product design.

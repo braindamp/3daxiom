@@ -4,6 +4,7 @@
 
 struct AxDesign {
     AxDesignInfo info;
+    AxReference reference; /* world to image, independent of definition cameras */
     AxSpan *definitions;
     AxOccurrence *occurrences;
     AxAttachment *joins; /* parents before children */

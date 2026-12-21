@@ -65,6 +65,10 @@ int ax_design_attachment(AxScene scene, uint64_t child, AxAttachment *out);
    Includes every occurrence along the chain, including repeated definitions. */
 int ax_world_radius_response(AxScene scene, AxLocation at, AxLocation owner,
                              AxRadiusResponse *out);
+/* The scene owns one world camera and optional finite guide. A zero
+   image in the returned reference means no calibration has been supplied. */
+int ax_scene_reference(AxScene scene, AxReference *out);
+int ax_design_project(AxScene scene, AxLocation at, AxPixel *out);
 int ax_world_point(AxScene scene, AxLocation at, AxPoint *out);
 /* The same material address on every occurrence of this definition,
    in occurrence order. The scene occurrence count is sufficient capacity.
@@ -90,6 +94,14 @@ int ax_design_orient(const AxDesign *design, AxLocation at, AxPoint x, AxPoint y
 int ax_design_pose(const AxDesign *design, AxLocation at, AxPose pose, AxDesignEdit **out);
 int ax_design_move(const AxDesign *design, AxLocation at, AxPoint destination,
                    AxDesignEdit **out);
+int ax_design_reference(const AxDesign *design, AxReference reference, AxDesignEdit **out);
+/* Fit the selected point once by editing only the owner's shared radius.
+   The owner may be a different occurrence anywhere along the chain. */
+int ax_design_fit_radius(const AxDesign *design, AxLocation point, AxLocation owner,
+                         AxDesignEdit **out);
+/* Returns 1 for a fit proposal. Both pixels refer to the same material
+   address in the design image. No live correspondence is retained. */
+int ax_fit_pixels(const AxDesignEdit *edit, AxPixel *before, AxPixel *after);
 int ax_shared_radius(const AxDesign *design, AxLocation at, double radius, AxDesignEdit **out);
 int ax_shared_height(const AxDesign *design, AxLocation at, double height, AxDesignEdit **out);
 int ax_local_radius(const AxDesign *design, AxLocation at, double radius,

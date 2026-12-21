@@ -54,6 +54,9 @@ int ax_pick_scene(const AxView *view, AxScene scene,
 int ax_write_png(const AxView *view, FILE *file);
 int ax_compare(FILE *file, const AxSpan *accepted, const AxSpan *proposed,
                FILE *background);
+/* The scene reference supplies one world camera for both layers.
+   With an edit, overlay the occurrences whose geometry or placement changes. */
+int ax_compare_scene(FILE *file, AxScene scene, FILE *background);
 /* OBJ uses the C numeric locale, millimetres, triangle winding along du
    cross dv and one UV per vertex. Both axes include response knots. */
 int ax_write_obj(const AxSpan *span, unsigned steps, FILE *file);

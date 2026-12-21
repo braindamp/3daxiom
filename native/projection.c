@@ -1,4 +1,4 @@
-#include "axiom.h"
+#include "projection.h"
 #include "vector.h"
 #include <float.h>
 
@@ -47,14 +47,9 @@ int ax_project(const AxReference *r, AxPoint p, AxPixel *out) {
     return AX_OK;
 }
 
-typedef struct {
-    long double dx, dy, length;
-    long double dir[3], scale, step;
-} GuideStep;
-
 /* Preserve the scale of a parameterised direction. A world intersection
    uses step*dir, while the parameter itself changes by step/scale. */
-static int guide_step(const AxReference *r, AxPoint p, AxPoint d, GuideStep *out) {
+static int guide_step(const AxReference *r, AxPoint p, AxPoint d, AxGuideStep *out) {
     if (!ax_finite(d)) return AX_INVALID;
     AxPixel start;
     int status = ax_project(r, p, &start);
@@ -85,11 +80,12 @@ static int guide_step(const AxReference *r, AxPoint p, AxPoint d, GuideStep *out
     }
     if (fabsl(speed) <= sqrt(DBL_EPSILON)*n*hypotl(dir[0],hypotl(dir[1],dir[2])))
         return AX_NUMERIC;
-    *out = (GuideStep){dx, dy, length, {dir[0],dir[1],dir[2]}, scale, -gap/speed};
+    *out = (AxGuideStep){.dx=dx,.dy=dy,.length=length,.dir={dir[0],dir[1],dir[2]},
+                         .scale=scale,.step=-gap/speed,.start=start};
     return AX_OK;
 }
 
-static int check_segment(const AxReference *r, AxPoint result, const GuideStep *g) {
+int ax_check_segment(const AxReference *r, AxPoint result, AxGuideStep *g) {
     long double dx = g->dx, dy = g->dy, length = g->length;
     AxPixel hit;
     int status = ax_project(r, result, &hit);
@@ -102,21 +98,33 @@ static int check_segment(const AxReference *r, AxPoint result, const GuideStep *
        not an author-specified image tolerance. */
     if (fabsl(v*dx-u*dy) > 128*DBL_EPSILON*fmax(r->width, r->height))
         return AX_NUMERIC;
+    g->hit = hit;
     return AX_OK;
 }
 
 int ax_intersect(const AxReference *r, AxPoint p, AxPoint d, AxPoint *out) {
     if (!out || (!d.x && !d.y && !d.z)) return AX_INVALID;
-    GuideStep g;
+    AxGuideStep g;
     int status = guide_step(r, p, d, &g);
     if (status != AX_OK) return status;
     long double x = p.x+g.step*g.dir[0], y = p.y+g.step*g.dir[1], z = p.z+g.step*g.dir[2];
     if (!(fabsl(x) <= DBL_MAX && fabsl(y) <= DBL_MAX && fabsl(z) <= DBL_MAX))
         return AX_NUMERIC;
     AxPoint result = {(double)x, (double)y, (double)z};
-    status = check_segment(r, result, &g);
+    status = ax_check_segment(r, result, &g);
     if (status == AX_OK) *out = result;
     return status;
+}
+
+int ax_radius_on_guide(const AxReference *ref, AxPoint position,
+                       AxRadiusResponse response, AxGuideStep *step, double *out) {
+    int status = guide_step(ref,position,response.per_mm,step);
+    if (status != AX_OK) return status;
+    long double radius = response.radius + step->step/step->scale;
+    if (radius <= 0) return AX_INVALID;
+    if (!(radius <= DBL_MAX) || (double)radius == 0) return AX_NUMERIC;
+    *out = (double)radius;
+    return AX_OK;
 }
 
 int ax_fit_radius(const AxSpan *s, AxSection point, double v,
@@ -129,20 +137,18 @@ int ax_fit_radius(const AxSpan *s, AxSection point, double v,
     AxPoint p;
     status = ax_point(s, point.u, v, &p);
     if (status != AX_OK) return status;
-    GuideStep g;
-    status = guide_step(&s->reference, p, response.per_mm, &g);
+    AxGuideStep g;
+    double radius;
+    status = ax_radius_on_guide(&s->reference,p,response,&g,&radius);
     if (status != AX_OK) return status;
-    long double radius = response.radius + g.step/g.scale;
-    if (radius <= 0) return AX_INVALID;
-    if (!(radius <= DBL_MAX) || (double)radius == 0) return AX_NUMERIC;
 
     /* Re-evaluate the actual proposal with the rounded radius, all retained
        decisions and the same camera. No extra point correction is installed. */
     AxProposal candidate;
-    status = ax_radius(s, owner, (double)radius, &candidate);
+    status = ax_radius(s, owner, radius, &candidate);
     if (status != AX_OK) return status;
     status = ax_point(&candidate.after, point.u, v, &p);
-    if (status == AX_OK) status = check_segment(&s->reference, p, &g);
+    if (status == AX_OK) status = ax_check_segment(&s->reference, p, &g);
     if (status != AX_OK) return status;
     *out = candidate;
     return AX_OK;

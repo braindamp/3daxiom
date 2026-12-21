@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CURVES = 256, HANDLES = 256, MAX_ARGS = 16 };
+enum { CURVES = 256, HANDLES = 256, MAX_ARGS = 17 };
 typedef struct { char name[64]; AxCurve curve; AxForm form; } Named;
 typedef struct { AxSection section; int has_v; double v; uint64_t view; AxLocation location; } Observation;
 typedef struct { unsigned size; double az, el; } Camera;
@@ -72,7 +72,9 @@ static const char help[] =
     " | design view|preview FILE.png [SIZE AZ EL] | design [inspect] pick X Y [VIEW]"
     " | design [inspect] point OCC U V | design [inspect] info | design normal HANDLE"
     " | design attach CHILD PARENT | design detach CHILD | design orient HANDLE (AXIS_XYZ)x3"
-    " | design radius-response POINT OWNER"
+    " | design camera IMAGE W H Qx12 | design guide ID X0 Y0 X1 Y1"
+    " | design project HANDLE | design compare FILE.svg [SOURCE.png]"
+    " | design radius-response POINT OWNER | design fit-radius POINT [OWNER]"
     " | design move HANDLE X Y Z | design pose HANDLE X Y Z (AXIS_XYZ)x3"
     " | design shared-radius|shared-height HANDLE VALUE | design local-radius HANDLE R [from KIND ID]"
     " | design inherit-radius HANDLE | design accept|discard";
@@ -673,17 +675,16 @@ static const char *target(Session *s, int n, char **a)
     return rc == AX_OK ? NULL : core_error(rc);
 }
 
-static const char *calibrate(Session *s, int n, char **a)
+static const char *parse_reference(AxReference *ref, int keep_guide, int n, char **a)
 {
-    AxReference r = s->draft.id && (s->draft.reference.image || s->draft_guide) ?
-                    s->draft.reference : s->span.reference;
+    AxReference r = *ref;
     if (!strcmp(a[0], "camera")) {
         uint64_t image, w, h;
         if (n != 16 || !integer(a[1], &image) || !image ||
             !integer(a[2], &w) || !w || w > UINT32_MAX ||
             !integer(a[3], &h) || !h || h > UINT32_MAX) return "invalid_camera";
         if (r.image == image && (r.width != w || r.height != h)) return "image_size_changed";
-        if (r.image != image && !s->draft_guide) r = (AxReference){0};
+        if (r.image != image && !keep_guide) r = (AxReference){0};
         r.image = image;
         r.width = (uint32_t)w;
         r.height = (uint32_t)h;
@@ -694,6 +695,16 @@ static const char *calibrate(Session *s, int n, char **a)
             !number(a[2], &r.x0) || !number(a[3], &r.y0) ||
             !number(a[4], &r.x1) || !number(a[5], &r.y1)) return "invalid_guide";
     }
+    *ref = r;
+    return NULL;
+}
+
+static const char *calibrate(Session *s, int n, char **a)
+{
+    AxReference r = s->draft.id && (s->draft.reference.image || s->draft_guide) ?
+                    s->draft.reference : s->span.reference;
+    const char *error = parse_reference(&r,s->draft_guide,n,a);
+    if (error) return error;
     if (s->draft.id) {
         if (!strcmp(a[0], "guide")) s->draft_guide = 1;
         s->draft.reference = r;
@@ -701,6 +712,18 @@ static const char *calibrate(Session *s, int n, char **a)
     }
     int rc = ax_reference(&s->span, r, &s->proposal);
     return rc == AX_OK ? NULL : core_error(rc);
+}
+
+static void print_pixel(const AxReference *r, AxPixel p, const char *label)
+{
+    printf(" %s %.17g %.17g depth %.17g", label, p.x, p.y, p.depth);
+    if (r->guide) {
+        double dx = r->x1-r->x0, dy = r->y1-r->y0;
+        double length = hypot(dx, dy);
+        double t = (p.x-r->x0)*(dx/length) + (p.y-r->y0)*(dy/length);
+        t = fmax(0, fmin(1, t/length));
+        printf(" gap_px %.12g", hypot(p.x-r->x0-t*dx, p.y-r->y0-t*dy));
+    }
 }
 
 static const char *project(const Session *s, int n, char **a)
@@ -726,15 +749,7 @@ static const char *project(const Session *s, int n, char **a)
     printf("ok project %s image %" PRIu64, a[1], r->image);
     if (choice) printf(" proposal %" PRIu64, choice->id);
     for (int i = 0; i <= (s->choices != NULL); ++i) {
-        AxPixel p = pixels[i];
-        printf(" %s %.17g %.17g depth %.17g", i ? "proposed" : "accepted", p.x, p.y, p.depth);
-        if (r->guide) {
-            double dx = r->x1-r->x0, dy = r->y1-r->y0;
-            double length = hypot(dx, dy);
-            double t = (p.x-r->x0)*(dx/length) + (p.y-r->y0)*(dy/length);
-            t = fmax(0, fmin(1, t/length));
-            printf(" gap_px %.12g", hypot(p.x-r->x0-t*dx, p.y-r->y0-t*dy));
-        }
+        print_pixel(r,pixels[i],i ? "proposed" : "accepted");
     }
     puts(" visibility unknown");
     return NULL;
@@ -1049,7 +1064,7 @@ static const char *output(Session *s, int n, char **a, int design)
         if (!bounded(a[2], 2, 512, &steps)) return "invalid_steps";
     } else if (n != 2 && !(compare && n == 3)) return "syntax";
     if (preview && (design ? !s->edit : !s->choices)) return "no_proposal";
-    AxScene scene = {s->design, preview ? s->edit : NULL};
+    AxScene scene = {s->design, (preview || compare) ? s->edit : NULL};
     AxDesignInfo info = {0};
     if (design && ax_design_info(scene,&info) != AX_OK) return "design_required";
     if ((view || preview) && s->renders == UINT64_MAX) return "view_limit";
@@ -1060,8 +1075,8 @@ static const char *output(Session *s, int n, char **a, int design)
     int ok;
     if (compare) {
         FILE *source = n == 3 ? fopen(a[2], "rb") : NULL;
-        ok = (n != 3 || source) && ax_compare(f, &s->span,
-             s->choices ? &s->choices->proposal.after : NULL, source);
+        ok = (n != 3 || source) && (design ? ax_compare_scene(f,scene,source) :
+             ax_compare(f,&s->span,s->choices ? &s->choices->proposal.after : NULL,source));
         if (source && fclose(source) != 0) ok = 0;
     } else if (view || preview) {
         if (design) image = ax_render_scene(scene,cam.size,cam.az,cam.el);
@@ -1124,8 +1139,21 @@ static const char *design_info(AxScene scene, const char *action)
     AxDesignInfo info;
     int rc = ax_design_info(scene,&info);
     if (rc != AX_OK) return core_error(rc);
+    AxReference ref;
+    rc = ax_scene_reference(scene,&ref);
+    if (rc != AX_OK) return core_error(rc);
     printf("ok design %s id %" PRIu64 " revision %" PRIu64 " definitions %zu occurrences %zu attachments %zu",
            action,info.id,info.revision,info.definitions,info.occurrences,info.attachments);
+    if (ref.image) printf(" image %" PRIu64 " size %" PRIu32 " %" PRIu32,
+                          ref.image,ref.width,ref.height);
+    if (ref.guide) printf(" guide %" PRIu64 " %.17g %.17g %.17g %.17g",
+                          ref.guide,ref.x0,ref.y0,ref.x1,ref.y1);
+    AxPixel start, hit;
+    if (ax_fit_pixels(scene.edit,&start,&hit)) {
+        print_pixel(&ref,start,"accepted");
+        print_pixel(&ref,hit,"proposed");
+        printf(" visibility unknown");
+    }
     for (size_t i = 0; i < info.occurrences; ++i) {
         AxOccurrence o;
         uint32_t effects;
@@ -1202,9 +1230,18 @@ static const char *design_observe(Session *s, AxScene scene, int n, char **a)
                      hit.seed_u,hit.seed_v,hit.seed_gap_px);
     print_attachment(&link);
     print_dimensions(&def,&owner);
+    AxReference ref = {0};
+    AxPixel pixel;
+    if (ax_scene_reference(scene,&ref) == AX_OK && ref.image &&
+        ax_project(&ref,hit.position,&pixel) == AX_OK) {
+        printf(" image %" PRIu64,ref.image);
+        print_pixel(&ref,pixel,"pixel");
+        printf(" image_visibility unknown");
+    }
     if (scene.edit) printf(" preview read_only");
     else {
         printf(" control orient %s",link.parent ? "detach" : "move pose attach");
+        if (ref.guide && (def.cylinder.mode || link.parent)) printf(" fit-radius");
         if (def.cylinder.mode) {
             printf(" shared-radius shared-height local-radius");
             if (owner.has_radius) printf(" inherit-radius");
@@ -1238,6 +1275,40 @@ static const char *design_add(Session *s, int n, char **a)
     return rc == AX_OK ? NULL : core_error(rc);
 }
 
+/* Compare the same material address through a single calibration. Only
+   an observation of the current accepted state or its preview can enter. */
+static const char *design_projection(const Session *s, AxLocation at, const char *token)
+{
+    AxScene accepted = {s->design,NULL}, preview = {s->design,s->edit};
+    AxDesignInfo before, after;
+    AxReference ref;
+    int rc = ax_design_info(accepted,&before);
+    if (rc == AX_OK) rc = ax_design_info(preview,&after);
+    if (rc == AX_OK) rc = ax_scene_reference(preview,&ref);
+    if (rc != AX_OK) return core_error(rc);
+    if (at.state != before.state && at.state != after.state) return core_error(AX_STALE);
+    AxPixel pixels[2];
+    int first = 0;
+    for (int i = 0; i <= (s->edit != NULL); ++i) {
+        AxScene scene = i ? preview : accepted;
+        AxLocation location;
+        AxPoint world;
+        rc = ax_locate(scene,at.occurrence,at.u,at.v,&location);
+        if (!i && rc == AX_INVALID && at.state != before.state) {
+            first = 1; /* A newly added occurrence exists only in the preview. */
+            continue;
+        }
+        if (rc == AX_OK) rc = ax_world_point(scene,location,&world);
+        if (rc == AX_OK) rc = ax_project(&ref,world,&pixels[i]);
+        if (rc != AX_OK) return core_error(rc);
+    }
+    printf("ok design project %s image %" PRIu64,token,ref.image);
+    if (!first) print_pixel(&ref,pixels[0],"accepted");
+    if (s->edit) print_pixel(&ref,pixels[1],"proposed");
+    puts(" visibility unknown");
+    return NULL;
+}
+
 static const char *design_control(Session *s, int n, char **a)
 {
     if (n < 2) return "syntax";
@@ -1246,6 +1317,7 @@ static const char *design_control(Session *s, int n, char **a)
     AxLocation at = h->location;
     const char *cmd = a[0];
     int rc;
+    if (!strcmp(cmd,"project") && n == 2) return design_projection(s,at,a[1]);
     if ((!strcmp(cmd,"normal") && n == 2) || (!strcmp(cmd,"radius-response") && n == 3)) {
         AxScene scene = {s->design,NULL};
         AxDesignInfo info;
@@ -1273,7 +1345,11 @@ static const char *design_control(Session *s, int n, char **a)
     }
     if (s->edit) return "proposal_pending";
     double value;
-    if (!strcmp(cmd,"attach") && n == 3) {
+    if (!strcmp(cmd,"fit-radius") && (n == 2 || n == 3)) {
+        const Observation *owner = n == 3 ? handle(s,a[2]) : h;
+        if (!owner || !owner->location.state) return "unknown_handle";
+        rc = ax_design_fit_radius(s->design,at,owner->location,&s->edit);
+    } else if (!strcmp(cmd,"attach") && n == 3) {
         const Observation *parent = handle(s,a[2]);
         if (!parent || !parent->location.state) return "unknown_handle";
         rc = ax_design_attach(s->design,at,parent->location,&s->edit);
@@ -1347,8 +1423,29 @@ static const char *design_command(Session *s, int n, char **a)
     }
     if (!strcmp(cmd,"info") && n == 1) return design_info(scene,scene.edit ? "preview" : "info");
     if (!strcmp(cmd,"pick") || !strcmp(cmd,"point")) return design_observe(s,scene,n,a);
+    if (!strcmp(cmd,"camera") && n == 1) {
+        AxReference ref;
+        int rc = ax_scene_reference(scene,&ref);
+        if (rc != AX_OK) return core_error(rc);
+        if (!ref.image) return core_error(AX_NO_CAMERA);
+        printf("ok design camera %" PRIu64 " %" PRIu32 " %" PRIu32,ref.image,ref.width,ref.height);
+        for (int i = 0; i < 12; ++i) printf(" %.17g",ref.q[i/4][i%4]);
+        putchar('\n');
+        return NULL;
+    }
     if (scene.edit) return "inspection_required";
-    if (!strcmp(cmd,"view") || !strcmp(cmd,"preview") || !strcmp(cmd,"save"))
+    if (!strcmp(cmd,"camera") || !strcmp(cmd,"guide")) {
+        if (s->edit) return "proposal_pending";
+        AxReference ref;
+        int rc = ax_scene_reference(scene,&ref);
+        if (rc != AX_OK) return core_error(rc);
+        const char *error = parse_reference(&ref,0,n,a);
+        if (error) return error;
+        rc = ax_design_reference(s->design,ref,&s->edit);
+        if (rc != AX_OK) return core_error(rc);
+        return design_info((AxScene){s->design,s->edit},"proposal");
+    }
+    if (!strcmp(cmd,"view") || !strcmp(cmd,"preview") || !strcmp(cmd,"save") || !strcmp(cmd,"compare"))
         return output(s,n,a,1);
     if (!strcmp(cmd,"accept") || !strcmp(cmd,"discard")) {
         if (n != 1) return "syntax";
