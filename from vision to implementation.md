@@ -1,10 +1,44 @@
 # From vision to implementation
 
-**Architecture decision record · Milestone A1 · Proposed implementation**
+## Four levels of creation
 
-[Project direction](DIRECTION.md) · [Working agreements](AGENTS.md) · [Native contract](SPEC.md)
+These levels define what 3daxiom must enable. The deliverables and success criteria below are provisional. Refine them before judging each level. The examples illustrate the capability and do not prescribe specialised engine features.
 
-The original response follows verbatim, including its session-specific closing remarks. The [acoustic panel](#3-let-me-actually-create-something-through-this-mechanism), [sand dunes](#sand-dunes) and [car fender](#car-fender) illustrate the general mechanism. The examples add no milestone requirements.
+### Level 1 — Acoustic reflector
+
+**Deliverable.** Let the intelligence introduce a mathematical observation and create editable geometry by specifying its desired consequence.
+
+**Example.** A listener’s view determines the apparent extent of a panel. A sound source and a chosen additional travel time determine its depth at each location.
+
+**Success requires** the engine to derive the surface from the authored travel-time relationship and the view. Moving the source must allow the surface to follow the retained decision. Requiring the intelligence to derive the ellipsoid or supply its geometry leaves the central task undone.
+
+### Level 2 — Sand dunes
+
+**Deliverable.** Let the intelligence combine natural laws and initial conditions into a world that exists and evolves independently of any observer.
+
+**Example.** A desert on a planet has terrain, a supply of sand and a history of wind. Geography affects exposure. Meteorology supplies changing winds. Granular physics and gravity govern how grains move and settle. Erosion and deposition change the terrain, which in turn affects the flow. Sand blowing off a ridge and the changing ridge itself arise from the same process.
+
+**Success requires** the interacting processes to generate and evolve a dune without the author supplying its finished shape. Its state at a given place and time must be consistent across independently chosen views, even when no scene was specified during creation. A convincing static landscape or a separate visual spray effect alone would leave this level incomplete.
+
+### Level 3 — Road and driver
+
+**Deliverable.** Let the intelligence introduce an intention relating several elements of a world and make that intention govern their permitted changes.
+
+**Example.** The driver should see a distant summit on leaving a bend while it remains hidden on the approach. The road, driver, summit and terrain now participate in a shared requirement. The author decides what may change.
+
+**Success requires** a realisation that satisfies the visibility requirement and the protected world properties. Revising the road must carry the intention forward wherever feasible. Accepting the experience must leave the particular choice of obstructing ridge open.
+
+### Level 4 — Car fender
+
+**Deliverable.** Let subjective intelligence originate form in combination with computational knowledge and retain the result as an editable spatial decision.
+
+**Example.** The intelligence uses its understanding of a 1967 coupé’s design lineage to decide how the fender should flow into the body. Material behaviour, manufacturing methods, wheel travel and safety requirements inform the same curve. A later view can reveal how a highlight moves over it.
+
+**Success requires** an identifiable contribution from stylistic judgment to the first form, with a clear account of how that judgment reached the engine. A later engineering change must preserve the chosen qualities where compatible. A mechanically valid wheel arch, an attractive render or selecting among arbitrary finished fenders alone would leave the origination problem unresolved.
+
+## Original A1 architecture decision record
+
+The original response follows verbatim, including its session-specific closing remarks. It proposes an initial mechanism for Level 1. The four levels above distinguish the broader deliverables.
 
 ---
 
@@ -418,9 +452,13 @@ Nothing was run, retrieved or modified during this reasoning session.
 
 ---
 
-## Additional illustrations
+## Further examples of how the levels relate
 
-### Sand dunes
+### Level 2 — Natural processes
+
+Consider two histories of the same desert with different prevailing winds. The resulting differences in transport, accumulation and erosion should follow from the changed conditions. The world must retain what determines those differences before anyone chooses where to look.
+
+### Level 3 — Road and driver
 
 The intelligence wants a distant summit hidden on the approach to a bend and visible at the exit. It also understands how wind, gravity and the properties of sand influence the shape and movement of a ridge.
 
@@ -437,7 +475,9 @@ On approach, the ground must interrupt each sightline somewhere. Accepting that 
 
 **Scope.** A1 can address the single-height equality in this illustration. Choosing a landscape that satisfies all sightlines together, or modelling the erosion and deposition that produce wind-blown sand at the crest, requires additional relationships. The intelligence's knowledge of those processes can inform the same terrain.
 
-### Car fender
+### Level 4 — Car fender
+
+The clearance calculation below illustrates one engineering contribution. How the intelligence originates the characteristic line in the first place remains the central Level 4 question.
 
 The intelligence recognises how the front wing of a 1967 coupé flows into the body. It selects a portion of the wheel arch in a calibrated view because it wants to keep that visual line. The selected pixels determine viewing rays. Depth along each ray remains open.
 
