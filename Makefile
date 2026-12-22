@@ -6,12 +6,13 @@ LDLIBS += -lm -lz
 
 CLI := build/3daxiom
 LIB := build/lib3daxiom.a
+SHARED := build/lib3daxiom.so
 LIB_OBJECTS := build/axiom.o build/projection.o build/design.o build/document.o build/view.o
 OBJECTS := build/main.o $(LIB_OBJECTS)
 DEPS := $(OBJECTS:.o=.d)
 
 .PHONY: all clean
-all: $(CLI) $(LIB)
+all: $(CLI) $(LIB) $(SHARED)
 
 $(CLI): $(OBJECTS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
@@ -19,13 +20,18 @@ $(CLI): $(OBJECTS)
 $(LIB): $(LIB_OBJECTS)
 	$(AR) rcs $@ $^
 
-build/%.o: native/%.c | build
+$(SHARED): $(LIB_OBJECTS)
+	$(CC) $(CFLAGS) $(LDFLAGS) -shared -o $@ $^ $(LDLIBS)
+
+$(LIB_OBJECTS): override CFLAGS += -fPIC
+
+build/%.o: native/%.c Makefile | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -ffp-contract=off -MMD -MP -c $< -o $@
 
 build:
 	mkdir -p $@
 
 clean:
-	$(RM) $(CLI) $(LIB) $(OBJECTS) $(DEPS)
+	$(RM) $(CLI) $(LIB) $(SHARED) $(OBJECTS) $(DEPS)
 
 -include $(DEPS)

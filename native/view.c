@@ -2,6 +2,7 @@
 #include "design.h"
 #include "vector.h"
 #include <float.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <inttypes.h>
 #include <string.h>
@@ -127,6 +128,8 @@ typedef struct {
     unsigned rows, cols, periodic;
     double station;
     double point_u[AX_POINTS], point_v[AX_POINTS];
+    int matte;
+    AxPoint sun, color;
     Vertex *grid;
 } Part;
 
@@ -173,15 +176,20 @@ static AxPoint screen_point(const AxView *view, const Camera *cam, AxPoint p) {
     return p;
 }
 
-/* Soft key above the left shoulder, skylight and a broad reflection.
-   Light both sides. Work in camera coordinates before the image y flip. */
-static AxPoint light(AxPoint du, AxPoint dv) {
+/* Work in camera coordinates before the image y flip. */
+static AxPoint light(const Part *part, AxPoint du, AxPoint dv) {
     AxPoint n = cross(du, dv);
     double m = max_abs(n);
     if (m > 0) {
         n = divide(n, m);
-        n = ax_mul(n, (n.z < 0 ? -1 : 1) / sqrt(dot(n,n)));
+        n = ax_mul(n, 1 / sqrt(dot(n,n)));
     }
+    if (part->matte) {
+        double diffuse = fmax(0, dot(n,part->sun));
+        return ax_mul(part->color, sqrt(0.10 + 0.90*diffuse));
+    }
+    /* Two-sided inspection material with a broad reflection. */
+    if (n.z < 0) n = ax_mul(n,-1);
     double key = fmax(0, -0.46*n.x + 0.62*n.y + 0.635*n.z);
     double diffuse = 0.6*key + 0.125*(1+n.y) + 0.15*n.z;
     double shine = fmax(0, -0.255*n.x + 0.343*n.y + 0.903*n.z);
@@ -245,7 +253,7 @@ static void shade(const AxView *view, Part *part) {
         AxPoint du = ax_sub(v[i+1 < part->rows ? stride : 0].p, v[i ? -stride : 0].p);
         int wrap = part->periodic ? stride-2 : 0;
         AxPoint dv = ax_sub(v[j+1 < part->cols ? 1 : -wrap].p, v[j ? -1 : wrap].p);
-        v->rgb = light(du,dv);
+        v->rgb = light(part,du,dv);
     }
     for (unsigned k = 0; k < count; ++k) {
         AxPoint *p = &part->grid[k].p;
@@ -277,6 +285,10 @@ static int project(AxView *view, double az, double el) {
         cam->right = inverse_rotate(pose,right);
         cam->eye = inverse_rotate(pose,eye);
         cam->up = inverse_rotate(pose,up);
+        if (part->matte) {
+            AxPoint sun = part->sun;
+            part->sun = (AxPoint){dot(sun,right), dot(sun,up), dot(sun,eye)};
+        }
         for (unsigned k = 0; k < part->rows*part->cols; ++k) {
             AxPoint *p = &part->grid[k].p;
             *p = ax_sub(ax_sub(*p,cam->anchor),cam->origin);
@@ -521,6 +533,9 @@ static double grid_ink(double u, double scale) {
 
 static AxPoint paint(const Triangle *t, double b, double c, double su, double sv,
                      const Part *part) {
+    AxPoint color = ax_add(ax_mul(t->a->rgb, 1-b-c),
+                           ax_add(ax_mul(t->b->rgb,b), ax_mul(t->c->rgb,c)));
+    if (part->matte) return color;
     double u = lerp(t->a->u, t->b->u, b);
     double v = lerp(t->a->v, t->c->v, c);
     AxPoint ink = {14, 38, 53};
@@ -533,8 +548,6 @@ static AxPoint paint(const Triangle *t, double b, double c, double su, double sv
     double d = fabs(u-part->station);
     if (d < 0.025 && d*su < 2.2)
         return d*su < 1.4 ? (AxPoint){255, 171, 49} : ink;
-    AxPoint color = ax_add(ax_mul(t->a->rgb, 1-b-c),
-                           ax_add(ax_mul(t->b->rgb,b), ax_mul(t->c->rgb,c)));
     double edge_u = fmin(u,1-u), edge_v = fmin(v,1-v);
     if ((edge_u < 0.025 && edge_u*su < 1.3) ||
         (!part->periodic && edge_v < 0.025 && edge_v*sv < 1.3))
@@ -568,8 +581,11 @@ static void raster(AxView *view, const Part *part, Sample *band,
     if (y1 > end) y1 = end;
     unsigned x0 = (unsigned)fmin(a.x,fmin(b.x,c.x));
     unsigned x1 = (unsigned)fmax(a.x,fmax(b.x,c.x)) + 1;
-    double su = spacing(t.det,t.ac,t.b->u-t.a->u,view->stroke);
-    double sv = spacing(t.det,t.ab,t.c->v-t.a->v,view->stroke);
+    double su = 0, sv = 0;
+    if (!part->matte) {
+        su = spacing(t.det,t.ac,t.b->u-t.a->u,view->stroke);
+        sv = spacing(t.det,t.ab,t.c->v-t.a->v,view->stroke);
+    }
     for (unsigned y = y0; y < y1; ++y) {
         for (unsigned x = x0; x < x1; ++x) {
             Sample *pixel = band + ((y-first)*view->size+x)*SAMPLES;
@@ -650,6 +666,17 @@ static int frame(AxScene scene, size_t attachments, const AxOccurrence *o,
     return 1;
 }
 
+static AxView *new_view(unsigned size, size_t count) {
+    AxView *view = calloc(1,sizeof *view);
+    if (!view) return NULL;
+    view->size = size;
+    view->stroke = fmax(0.85, size/800.0);
+    view->parts = calloc(count,sizeof *view->parts);
+    if (!view->parts) { free(view); return NULL; }
+    view->count = count;
+    return view;
+}
+
 /* Keep sampling independent of rasterisation. A source-image query
    needs the local surfaces but no colour, visibility or image buffers. */
 static AxView *sample_view(const AxSpan *span, AxScene scene, unsigned size) {
@@ -657,14 +684,9 @@ static AxView *sample_view(const AxSpan *span, AxScene scene, unsigned size) {
     if (span) {
         if (ax_validate(span) != AX_OK) return NULL;
     } else if (ax_design_info(scene,&info) != AX_OK || !info.occurrences) return NULL;
-    AxView *view = calloc(1,sizeof *view);
+    AxView *view = new_view(size,info.occurrences);
     if (!view) return NULL;
-    view->size = size;
-    view->stroke = fmax(0.85, size/800.0);
     view->scene_state = info.state;
-    view->parts = calloc(info.occurrences,sizeof *view->parts);
-    if (!view->parts) goto fail;
-    view->count = info.occurrences;
     if (span) {
         view->source = (AxSection){span->id,span->revision,0,span->state};
         view->parts->pose = ax_identity_pose();
@@ -772,18 +794,52 @@ int ax_pick_image(AxScene scene, double x, double y, AxScenePick *out) {
     return ok;
 }
 
+static int render_view(AxView *view, double az, double el) {
+    unsigned size = view->size;
+    view->visible = calloc(size*size,sizeof *view->visible);
+    view->scanlines = malloc((1+3*size)*size);
+    return view->visible && view->scanlines && project(view,az,el) && draw(view);
+}
+
 static AxView *render(const AxSpan *span, AxScene scene, unsigned size, double az, double el) {
     if (size < 128 || size > 2048 || !isfinite(az) || !isfinite(el)) return NULL;
     AxView *view = sample_view(span,scene,size);
-    if (!view) return NULL;
-    view->visible = calloc(size*size,sizeof *view->visible);
-    view->scanlines = malloc((1+3*size)*size);
-    if (!view->visible || !view->scanlines) goto fail;
-    if (!project(view,az,el) || !draw(view)) goto fail;
-    return view;
-fail:
+    if (!view || render_view(view,az,el)) return view;
     ax_free_view(view);
     return NULL;
+}
+
+int ax_surface_png(const double *xyz, unsigned steps, unsigned size,
+                   double az, double el, AxPoint sun, AxPoint rgb, const char *path) {
+    if (!xyz || !path || !steps || size < 128 || size > 2048 ||
+        !isfinite(az) || !isfinite(el) || !ax_finite(sun) || !ax_finite(rgb)) return 0;
+    double length = hypot(hypot(sun.x,sun.y),sun.z);
+    unsigned side = steps+1;
+    /* Triangle handles use signed, one-based vertex indices. */
+    if (!length || !side || side > INT_MAX/side) return 0;
+    AxView *view = new_view(size,1);
+    if (!view) return 0;
+    Part *part = view->parts;
+    part->pose = ax_identity_pose();
+    part->matte = 1;
+    part->sun = divide(sun,length);
+    part->color = rgb;
+    part->rows = part->cols = side;
+    part->grid = calloc(side*side,sizeof *part->grid);
+    if (!part->grid) { ax_free_view(view); return 0; }
+    for (unsigned k = 0; k < side*side; ++k, xyz += 3)
+        part->grid[k].p = (AxPoint){xyz[0],xyz[1],xyz[2]};
+
+    int ok = 0;
+    if (render_view(view,az,el)) {
+        FILE *file = fopen(path,"wb");
+        if (file) {
+            ok = ax_write_png(view,file);
+            if (fclose(file)) ok = 0;
+        }
+    }
+    ax_free_view(view);
+    return ok;
 }
 
 AxView *ax_render(const AxSpan *span, unsigned size, double az, double el) {

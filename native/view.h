@@ -18,6 +18,14 @@ AxView *ax_render_scene(AxScene scene, unsigned size, double azimuth_deg,
                         double elevation_deg);
 void ax_free_view(AxView *view);
 
+/* Render a sampled mathematical surface with matte directional shading.
+   xyz holds (steps+1)^2 triples in u-major order, v varying fastest.
+   light points towards the source in world axes. RGB channels are 0..255.
+   The caller retains the samples. Returns 1 after closing the PNG. */
+int ax_surface_png(const double *xyz, unsigned steps, unsigned size,
+                   double azimuth_deg, double elevation_deg, AxPoint light,
+                   AxPoint rgb, const char *path);
+
 /* Single-span views only. Top-left origin, zero-based x right and y down. Returns the frontmost
    tessellated material coordinates at the pixel centre, an approximation
    on curved spans. Returns 0 on background or error, leaving outputs alone. */

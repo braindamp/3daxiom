@@ -17,13 +17,15 @@ The intelligence supplies the definition. The engine handles sampling, projectio
 
 No dune-specific functionality.
 
-Python remains our initial carrier.
+**Implemented in source.** [Surface](axiom.py) accepts a height or parametric function directly. The intelligence can omit boundary construction, mesh generation, projection and shading. The function and its domain determine the form. Point queries evaluate it directly. Normal queries use finite differences. Each render samples the current definition once per vertex and passes one packed buffer to the [native viewer](native/view.c) for matte directional shading and PNG output.
+
+**First visible result.** The CLI, static library and shared library compiled with warnings as errors. Running `python3 -m examples.dune` produced the [1280 × 1280 dune](examples/dune.png) through the native viewer. See [the definition](examples/dune.py) and [direct expression](README.md#direct-expression).
 
 [From vision to implementation](from%20vision%20to%20implementation.md)
 
 ## Native baseline
 
-The [native source through the prediction overlay](https://github.com/braindamp/3daxiom/commit/fca0b9a65208bd01b545427207a41e411d048721) remains the engineering baseline. The C library and CLI compiled with warnings as errors. Runtime behaviour is unverified. The Rust wrapper for individual spans remains uncompiled.
+The [native source through the prediction overlay](https://github.com/braindamp/3daxiom/commit/fca0b9a65208bd01b545427207a41e411d048721) remains the engineering baseline. The C library and CLI compiled with warnings as errors. Runtime behaviour of the earlier span and design workflows remains unverified. The Rust wrapper for individual spans remains uncompiled.
 
 | What we can draw on | Where to find it |
 |---|---|
