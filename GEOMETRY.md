@@ -4,7 +4,7 @@
 
 These are mathematical results and design choices. The [native contract](SPEC.md) identifies what is implemented. Identities assume real arithmetic unless stated otherwise.
 
-The [project direction](DIRECTION.md#3-creating-through-the-consequences-the-intelligence-understands) asks how observations and relationships can define a spatial reality before a geometric construction has been chosen. The results below cover specific cases. The [linear response](#what-generalises-beyond-this-surface) changes a given form. The [incomplete geometry](#reasoning-with-incomplete-geometry) argument identifies properties shared by every admissible form under the stated assumptions.
+The results below cover specific cases. The [linear response](#what-generalises-beyond-this-surface) changes a given form. The [incomplete geometry](#reasoning-with-incomplete-geometry) argument identifies properties shared by every admissible form under the stated assumptions.
 
 ## Making and changing unfamiliar form
 

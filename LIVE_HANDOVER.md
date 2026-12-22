@@ -1,28 +1,29 @@
 # 3daxiom · Live handover
 
-**22 December 2026 · The direction is agreed. The next deliverable is a dedicated development plan.**
-
 Read [DIRECTION.md](DIRECTION.md) in full before planning. Follow the [working agreements](AGENTS.md). Include both the direction and this handover in every transfer of work.
 
-## Current position
+## Level 1 — Speak a sand dune
 
-We want to make the maximum amount of existing frontier intelligence computationally effective through the minimum necessary communication. Assume we can use only the interfaces the model exposes. The accumulated executable understanding belongs to the world and must survive a change of intelligence.
+**Level 1 succeeds when I can conceive a spatial form, express it directly, reason about that expression and produce the corresponding visible object on your screen.**
 
-The existing engine supports observations and controlled changes within a limited family of forms. The central problem is **how an arbitrary collection of executable observations and relationships can become the original definition of a spatial reality**, without requiring a predetermined geometric construction underneath it.
+- Direct authoring of continuous mathematical spatial definitions.
+- Evaluation at arbitrary spatial addresses.
+- Automatic derivation of surface normals where supported.
+- Direct visualisation through the existing native rendering machinery.
+- Simple directional illumination, without reflections or ray tracing.
+- Immediate regeneration following a changed definition.
 
-The intelligence may already understand several aspects of a form or behaviour simultaneously. The current evaluator can still require it to invent boundary curves before that combined understanding has any spatial effect. Improving the inspection of those curves would leave the original translation intact.
+The intelligence supplies the definition. The engine handles sampling, projection, shading and display.
 
-## Next deliverable
+No dune-specific functionality.
 
-Prepare a separate plan for the general capability described by the [three research questions](DIRECTION.md#8-the-research-frontier). Keep them connected. The world supplies operands, the intelligence creates through the consequences it understands, and the intelligence can introduce new executable knowledge that remains available for reuse.
+Python remains our initial carrier.
 
-The plan should identify what must become possible, which work directly enables it, what would establish that a dependency genuinely blocks progress, and the pitfalls that could divert development. The implementation sequence has yet to be decided.
-
-**Avoid suboptimisation.** Examples illustrate the capability. They do not select a feature, a benchmark or the next implementation task. Defer scenario-specific work unless a demonstrated blocker prevents the general capability. In that case, address the shared cause and return to the main objective.
+[From vision to implementation](from%20vision%20to%20implementation.md)
 
 ## Native baseline
 
-The [native source through the prediction overlay](https://github.com/braindamp/3daxiom/commit/fca0b9a65208bd01b545427207a41e411d048721) remains the engineering baseline. The C library and CLI compiled with warnings as errors. Runtime behaviour is unverified. The Rust wrapper for individual spans remains uncompiled. The general ability to introduce new observations and use them to originate a world remains a design objective.
+The [native source through the prediction overlay](https://github.com/braindamp/3daxiom/commit/fca0b9a65208bd01b545427207a41e411d048721) remains the engineering baseline. The C library and CLI compiled with warnings as errors. Runtime behaviour is unverified. The Rust wrapper for individual spans remains uncompiled.
 
 | What we can draw on | Where to find it |
 |---|---|

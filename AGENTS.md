@@ -4,7 +4,9 @@
 
 ## Development priority
 
-Build the general ability of the strongest available intelligence to combine what it understands, make it computationally real and extend the executable knowledge available to itself and its successors. Assume private model internals. Treat the [three research questions](DIRECTION.md#8-the-research-frontier) as connected parts of this objective.
+**3daxiom exists to make three-dimensional creation a native expressive modality of intelligence.**
+
+The engine retains the creation and its executable definitions. The intelligence remains responsible for knowledge, interpretation and invention.
 
 **Strictly avoid suboptimisation.** Before choosing work, identify the general capability it enables and the translation or computation it removes. Ask what benefit would remain if the example changed. Defer improvements confined to one scenario while the core capability is missing. The only exception is a demonstrated blocker of that capability. State what is blocked and why, remove the obstacle and resume the core work.
 

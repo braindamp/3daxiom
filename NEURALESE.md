@@ -34,7 +34,7 @@ A text channel can carry a reference to a whole surface. A structured call can c
 
 Keep three contributions distinguishable even when the intelligence makes them together.
 
-1. **The reusable knowledge.** An observation, relationship or function, the assumptions under which it applies and how its desired consequences restrict or produce spatial possibilities.
+1. **The executable definition.** An observation, relationship or function, the assumptions under which it applies and how its desired consequences restrict or produce spatial possibilities.
 2. **The decision in this world.** The references it applies to, what the author wants, what may vary and what must remain true.
 3. **A particular realisation.** The values and choices used to show a result. The author can accept a relationship while leaving its realisation open.
 
@@ -100,6 +100,6 @@ The deeper aim is **learning to anticipate the result**. Suppose the intelligenc
 
 One layout decision should reach the road surface used for driving, the preview, the mating faces of the track pieces and the configuration priced for the customer. A sunset colour change should leave the printable part untouched. Preserve the differences between a virtual interpretation and a physical layout, including scale and what has actually been measured to fit.
 
-Neuralese carries the new understanding. The world retains identities, decisions, evidence, definitions and open choices. Ordinary computation produces the geometry, views, simulation and outputs. These responsibilities can share one library. Once defined, routine configuration and replay should require **zero AI inference credits**.
+The engine retains the creation and its executable definitions. The intelligence remains responsible for knowledge, interpretation and invention. The world retains identities, decisions, evidence, definitions and open choices. Ordinary computation produces the geometry, views, simulation and outputs. These responsibilities can share one library. Once defined, routine configuration and replay should require **zero AI inference credits**.
 
 Bring intelligence back for new evidence, invention and judgment. Give the next model the world itself to continue from.
