@@ -1,6 +1,8 @@
-# 3daxiom · First native surface contract
+# 3daxiom · Native contract
 
-This is the contract for the first implementation of [observation as control](VISION.md#from-observation-to-control). An editable span has its own frame. A design can place the same span in several locations. One identification of a material section serves inspection, creation of a target and revision of that target. The author never has to identify a mesh element.
+This reference describes the existing span and design interfaces. See the [native baseline](LIVE_HANDOVER.md#native-baseline) for build status and [DIRECTION.md](DIRECTION.md) for what we are working towards.
+
+An editable span has its own frame. A design can place the same span in several locations. One identification of a material section serves inspection, creation of a target and revision of that target. The author never has to identify a mesh element.
 
 ## What an observation names
 
@@ -126,13 +128,13 @@ The geometric operation declines a parallel direction, an underdetermined inters
 
 ## Unified contributions
 
-`AxContribution` can carry both oriented boundaries, their correspondence by parameter, a creation side lock, a reference, a whole-section target and up to two point goals. The caller can keep a partial contribution and supply missing facts later. New designs without both boundaries return AX_INCOMPLETE. A creation proposal accepts into an empty span at revision 1. An edit carries the current design ID and state and inherits omitted properties. Side locks persist.
+`AxContribution` can carry both oriented boundaries, their correspondence by parameter, a creation side lock, a reference, a whole-section target and up to two point goals. The caller can keep a partial contribution and supply missing facts later. A new span needs a boundary pair or a [shared cylinder](#shared-cylindrical-base) that defines both rims. With `AxContribution.boundaries` unset, creation returns AX_INCOMPLETE. A creation proposal accepts into an empty span at revision 1. An edit carries the current design ID and state and inherits omitted properties. Side locks persist.
 
 Keep and Move goals supply absolute positions. Compute Move offsets against the contributed base. An explicit guide goal supplies a world anchor and direction. Validate the joint result before offering a proposal. This permits simultaneous replacement of a boundary and a locked section that would disagree in an intermediate state. Rust exposes `Contribution::new`, `Contribution::create`, `Session::contribution` and `Session::contribute`. Proposals and partial contributions are transient.
 
 ### CLI draft
 
-`begin ID [locked|free]` starts a new design. On an existing span, `begin` binds a draft to the current accepted state. Supply `boundaries A B`, `camera`, `guide`, `at-section keep|move U CURVE [LEFT RIGHT]`, `at keep|move U V X Y Z [LEFT RIGHT] [local V0 V1] [from KIND ID]` or `hold HANDLE` as needed. For a live guide use `at guide U V X Y Z DX DY DZ` with optional support. XYZ is the world anchor. Point goals each occupy a slot. `omit INDEX` removes a draft point by entry order and `omit section` removes the draft section. These leave accepted decisions intact. `offer` creates one alternative. An unsuccessful offer keeps the draft open. `cancel` abandons the draft.
+`begin ID [locked|free]` starts a draft for a new span. On an existing span, `begin` binds a draft to the current accepted state. Supply `boundaries A B` or a [cylinder](#shared-cylindrical-base) for the base. Add `camera`, `guide`, `at-section keep|move U CURVE [LEFT RIGHT]`, `at keep|move U V X Y Z [LEFT RIGHT] [local V0 V1] [from KIND ID]` or `hold HANDLE` as needed. For a live guide use `at guide U V X Y Z DX DY DZ` with optional support. XYZ is the world anchor. Point goals each occupy a slot. `omit INDEX` removes a draft point by entry order and `omit section` removes the draft section. These leave accepted decisions intact. `offer` creates one alternative. An unsuccessful offer keeps the draft open. `cancel` abandons the draft.
 
 ### Alternatives and selective acceptance
 
@@ -269,4 +271,4 @@ Version 8 records the cylinder mode. A shared definition stores one framed arc a
 
 Version 7 tags each boundary and stores only its defining data. A line stores endpoints. A circular arc stores its frame, centre, radius and signed turns. A whole-section Move includes two optional frozen bends. The reader accepts versions 1–6 as cubic boundaries without inferring their construction.
 
-Version 6 records a live guide condition as an anchor and direction. Version 5 adds an external image reference, projection and optional guide. Version 4 stores both point records in material order. Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented boundaries, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan, AxContribution and AxProfile layouts. Persist the accepted definition only. Meshes, camera settings, selections, unused curve names and pending proposals are disposable. A new session can inspect and edit the same definition without any conversation history.
+Version 6 records a live guide condition as an anchor and direction. Version 5 adds an external image reference, projection and optional guide. Version 4 stores both point records in material order. Version 3 adds the v interval. Version 2 points load with the full v interval and equal-inner rule. The document retains the oriented boundaries, side lock, identity, revision, influence limits, scope, mode and value, plus point provenance and completion where applicable. A version 1 curve always loads as a whole-section decision. Rebuild consumers against the new AxSpan, AxContribution and AxProfile layouts. Persist the accepted definition only. Meshes, inspection view settings, selections, unused curve names and pending proposals are disposable. A retained calibration belongs to the definition. A new session can inspect and edit the same definition without any conversation history.

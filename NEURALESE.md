@@ -1,165 +1,105 @@
-# Neuralese · A thin language for spatial thought
+# Neuralese · Spatial contributions and decisions
 
-**Before any planning step, read [PLANNING_CONTEXT.md](PLANNING_CONTEXT.md) in full.** It connects direct expression, direct neural output and shared spatial cognition.
+> We want to make the act of expressing a three-dimensional understanding almost indistinguishable from the act of constructing it.
 
-[Vision](VISION.md) · [Implementation plan](IMPLEMENTATION_PLAN.md) · [Geometry underneath](GEOMETRY.md)
+[Direction and mandatory planning context](DIRECTION.md) · [Current work](LIVE_HANDOVER.md) · [Native contract](SPEC.md)
 
-**21 December 2026 · Interaction design · See the [native contract](SPEC.md) for what exists today**
+Neuralese is the name we give to the two-way exchange between intelligence and a world it can create, investigate and refine. The examples here describe the intended experience. The native contract identifies which operations exist.
 
-> The language should be *hauchdünn*. It should take very little effort for an intelligence to use what it already understands. Having the computer there should also let it understand more.
+## What does the intelligence already know?
 
-## What is settled and what remains open
+A roofline in a photograph can evoke a period, a design tradition, cars that came before it and the ways people then worked with glass and metal. At the same moment the intelligence may be considering headroom, the structure around the doors and how the panels were joined. Each can change how it interprets the very same line.
 
-The [direction](VISION.md#settled-direction) is settled. Let the intelligence use its understanding directly in creation and let the consequences become available to its next thought. **The form of the exchange is open to discovery.** The current CLI makes some operations accessible. Its vocabulary tells us what the engine accepts today. It cannot tell us which representation comes most naturally to an intelligence.
+Let that whole understanding shape one car. An insight about the age of the car might change the inferred structure of a pillar. Recognising a joint might change both the construction and the date. A drawing of this particular car could correct both inferences. Keep each contribution attached to the part it informs, with its source and uncertainty.
 
-Consider three ways an intelligence might know a transition.
+An imagined experience can carry just as much information. Knowing what a driver should see on leaving a bend already tells us something about ground that has yet to take shape. **Give imagination and evidence equal access to creation. Keep their authority distinct.**
 
-| What it already knows | What it should be able to contribute | What the engine can supply |
+## What should cross the boundary?
+
+Ask which part of the thought is new. Let the intelligence contribute that part in the form in which it has it.
+
+| What it knows | What it can give the world | What ordinary computation can supply |
 |---|---|---|
-| An exact law for the variation of a section | The law in the relevant frame | Evaluate it and carry its consequences through the design |
-| Which change between two proposed surfaces it wants to reuse | The two references, the intended region and what must stay fixed | Recover the difference where correspondence is known and derive a permitted response |
-| How several parts of an imagined object relate, with their shapes still open | The relationship and the decisions made so far | Retain them together and expose what can already be evaluated |
+| This is the same feature in two views. | A correspondence between two references | Both projections and the disagreement between them |
+| Five spokes share a design, with one valve opening between two of them. | A relationship, a count and an exception | The placements as the shared design evolves |
+| This section varies by a known law. | The law in the relevant frame | Every requested value and the effects of changing its inputs |
+| I want the way this transition begins and the way the other one ends. | The two proposals, selected regions and properties to keep | A new proposal respecting the common protections |
+| I know what a person should experience here. | A way to observe it, where it should hold and the freedom available to realise it | Consequences for the emerging world and a way to inspect them |
 
-These are intended meanings. The [native contract](SPEC.md) defines current support. Making the model derive an equation for the second case would add work. Asking it to describe the first case in prose could lose precision. In all three, protect the distinction between what the author decided and what the engine supplied provisionally.
+A mathematical definition can be the closest possible expression of an idea. A choice between two visible alternatives can be closer still. If the computer has the photograph, preserve the original pixels, marks and view mapping. Let a correspondence use them directly. If the model knows a law, let the law itself participate in the computation.
 
-A future model might learn to read and write a spatial representation that ordinary computation can evaluate. Leave room for that possibility. A vector, a shorter command or a specialised vocabulary earns its place by reducing the work of creating and revising a form while preserving control.
+A text channel can carry a reference to a whole surface. A structured call can carry an equation. A mark in a displayed view can address a location in the world. The carrier may change with the model. What the next act can use is what matters.
 
-Imagine recognising a line in a photograph and seeing, almost at once, how a surface should flow away from it. The line already exists in the image. The important new information might be what the line means, which side the surface belongs on and how the form changes as it leaves the line.
+## Defining a new concept and using it
 
-How much would we lose by asking the model to stop at that moment and devise a modelling procedure?
+Keep three contributions distinguishable even when the intelligence makes them together.
 
-We want it to be able to give the computer that understanding while it is still useful, see the consequences and continue thinking. Sometimes it will discover what it wants only after seeing the result.
+1. **The reusable knowledge.** An observation, relationship or function, the assumptions under which it applies and how its desired consequences restrict or produce spatial possibilities.
+2. **The decision in this world.** The references it applies to, what the author wants, what may vary and what must remain true.
+3. **A particular realisation.** The values and choices used to show a result. The author can accept a relationship while leaving its realisation open.
 
-## What “native” can mean here
+Retaining the first contribution allows another intelligence to apply it to different subjects. Retaining the second allows a change to an input to reach the result. Keeping the third separate preserves the ability to realise the same decision differently.
 
-A multimodal model can recognise a boundary, a resemblance, a repeated structure, a changing proportion or an exception. It can connect a detail in one view with something seen from another angle. It can also reason analytically and invent forms for which it has no image.
+## What a short expression saves
 
-These are capabilities we can work with. We have no direct readout of the model's internal visual state. In particular, recognising a contour does not make an exact array of its pixels available to the geometry engine.
-
-**Give the intelligence and the engine access to the same thing.** The computer keeps the source image, any marks and the mapping from the displayed view to that source. The model can identify the relevant part and say what to do with it. When the computer already has the data, the model should be able to refer to it in place.
-
-This principle applies equally to a mathematically defined surface, a previous design, an imagined relationship just expressed, or a particular part of an alternative the computer has shown. They can all be available to the next thought.
-
-## What the language adds
-
-The thin part is the distance from a new understanding to an executable act. It can be as small as a selection when the question is already known. It can be a whole mathematical definition when that is the most direct expression of the idea.
-
-| What the intelligence has in mind | What it should be able to contribute directly | What the computer brings to the thought |
-|---|---|---|
-| “That is the same feature.” | A correspondence between two references | Continuity across views and the ability to expose disagreement |
-| “These belong together.” | A relationship, its direction and any exception | All the dependent geometry, including what happens after a change |
-| “This is the shape here.” | A section, a trace, a profile or a function in a known frame | A completion of the surrounding form under stated freedoms |
-| “Keep that part.” | The property and extent that matter | Memory of the decision and restrictions on later changes |
-| “I can tell which is right when I see it.” | A choice, possibly confined to part of a proposal | Distinct realisations of the unresolved freedom under the same protections |
-| “I am unsure what I am looking at.” | Competing interpretations or a question | A view, section or measurement that would distinguish their consequences |
-| “I meant the other one.” | A replacement reference | Reconsideration of only what depended on that interpretation |
-
-A small spelling for a long construction procedure would still ask the model to think like the procedure. A tiny universal vocabulary can impose much the same burden if the model has to compose everything from primitives. Let the language grow through reusable, inspectable meanings. Keep the amount that has to be learned and supplied for the current thought small.
-
-## The language works in both directions
-
-### Let seeing establish the vocabulary
-
-An inspection view can introduce a part or a section to the model without sending its definition. A short label on the view can stand for the exact spatial reference the computer kept. When a view is crowded, request the relevant region or resolve a coarse indication to a short selection of plausible features. Keep the original data behind the view.
-
-For geometry we produced, the computer may know the visible occurrence and the place on its surface. For a photograph, a mark identifies evidence. It takes an interpretation to connect that evidence to a physical feature. A line might be a reflection. The system should let the model revise the interpretation itself.
-
-A model need not emit a pixel mask from memory. It can use supplied marks, select among available traces, point approximately when the interface supports it, or describe a distinctive relationship that disambiguates a selection. Where no reliable selection exists, keep the uncertainty visible. Automatic tracing, manual preparation and model interpretation all have costs.
-
-### Let an observation become a control
-
-If an intelligence can ask for a section and recognise that the section should be different, why should it have to discover which construction parameters produced it?
-
-Keep the returned section addressable. Let another curve supply its desired shape. If the design grants suitable freedom, the engine can work out the change around that section. The same principle can turn an image correspondence into a geometric correction when the camera and allowed motion make that possible.
-
-This suggests a way to create an unfamiliar object from imagination, too. **Partial observations of an imagined object can be its first definition.** An intelligence may know how the surface begins, how it ends and the character of a section between them. It should be able to contribute all three together. The computer can treat them as simultaneous facts about one form. No temporary construction or prescribed modelling sequence need cross the interface.
-
-A model that prefers to express a path, symmetry, field or analytic rule should be able to do that directly as those capabilities become available. We will implement one family of responses first. It has no privileged status as the way intelligence thinks about form.
-
-### Help the intelligence make decisions
-
-The return journey should sometimes supply information the model did not have before. Persistent geometry gives the model a place to leave a complex idea, look at it from elsewhere and reason about only the part that matters now.
-
-If several continuations are possible, the computer can vary the unresolved choice while holding known properties fixed. A model can select a result, keep only a local quality or ask where the possibilities differ most. The selection becomes a reference to the actual proposal and the freedom that produced it. It need never be translated back into a guessed list of parameters.
-
-Where two interpretations of evidence remain credible, seeing where their predictions diverge may tell the model which part of an existing video to inspect. Where a geometric change cannot explain a visual discrepancy, identifying what else could explain it can prevent an unnecessary edit. These are ways the computer can enhance reasoning.
-
-## What actually crosses the boundary
-
-One working proposal is to let both sides refer to the same evolving design. **Transmit the new decision and let the existing context supply what has already been decided.** The model can contribute many related facts together. It need not issue one command per fact.
-
-The distinction below concerns information, independent of how it is encoded.
-
-| Already shared | New contribution | Retained by the computer |
-|---|---|---|
-| An open choice with displayed alternatives | The selected reference | The underlying definition, scope and remaining freedoms |
-| An observed property and an authorised way to vary it | The desired value or another reference | The change that satisfies it and the properties held fixed |
-| An existing design with named roles | A new dependency or changed source | The corresponding updates throughout the design |
-| Nothing yet | As much of the spatial idea as the model knows | Relationships, open questions and any explicit completion assumptions |
-
-A reference can be shorthand for substantial information. Its meaning must survive the round trip. A material point on a surface, a fixed position in the world and a pixel under a camera may coincide now. They part company when the object or camera moves. Retain the chosen meaning. A view selection can resolve to a material point once or remain a condition in that view.
-
-A source can supply a value once, remain a live input, provide evidence with uncertainty, or express a requirement. A measurement alone grants no permission to edit its source. A target that already happens to be met can change the future behaviour of a design.
-
-### A first concrete proposal for the exchange
-
-Let a returned observation carry the context needed to complete the next expression. The names below describe roles. Their spelling can change.
-
-    observe(subject, property)  →  observation
-    observation.keep(target)    →  proposal
-    observation.move(target)    →  proposal
-    proposal.accept()           →  revision
-
-With **keep**, the target continues to govern the property as its surroundings change. With **move**, the system derives a change now and retains that change in the agreed frame. A target may itself be a reference. Acceptance can be included in the original request when the author has already decided. The steps describe meaning and impose no minimum number of messages.
-
-For creation, the author can bind a target to a property of a form that is still being defined. The observation and the target address the same property whether the computer has drawn it yet or not.
-
-The smallest useful message can be even smaller. If the computer has already asked which source should supply a particular property, the answer can be the source reference alone. The pending question supplies the operation, subject and scope. The model remains free to reject the premise or express a different intention.
-
-The first surface implementation will expose a section attached to the surface itself. A section made by cutting with a stationary plane behaves differently as the surface moves. A short reference saves work only if the model can tell which meaning it carries.
-
-### What acceptance commits
-
-The reference determines the scope of the decision. Its lifetime determines what happens after the next change. Keep those choices independent. The [native contract](SPEC.md#direct-point-control) now distinguishes point and whole-section decisions. The first [live guide condition](SPEC.md#live-projection-condition) governs a projection. Visibility and general proposal selection remain open.
-
-| What the intelligence adopts | What must survive a later change |
+| Kind of compression | What disappears |
 |---|---|
-| A position for a material point | The point stays there. The surrounding curve may be completed again. |
-| A displacement for that point | The offset from the underlying base stays fixed in the agreed frame. |
-| A section from a proposal | The selected curve governs the section. Other properties of the proposal remain provisional. |
-| A continuing match to a marked line | The projection condition remains active under the named camera, correspondence and permitted motion. |
-| A one-time placement using that line | The agreed result or displacement survives. Changing the mark alone does not move it again. |
+| Syntactic | Repeated spelling of an operation |
+| Geometric | Repeated construction of the same form |
+| Semantic | The work of translating an understood relationship into a construction |
 
-A photographic mark can also be evidence with uncertainty. The author may correct its interpretation, or deliberately depart from the photograph. Retain the source and the interpretation separately. Distinguish an inferred position from permission to adjust it.
+Consider two track shoulders. One outer edge is a copy of the curve that happens to lie 60 mm outside this bend. The other follows the bend at 60 mm. Every point and pixel can agree today. Substitute a bend of a different radius. Only the second definition already knows what to do.
 
-When accepting a proposal, retain the decisions in scope, their protections and the rule used to complete the remaining shape. Show any consequential assumption before acceptance. A later decision may replace a provisional completion. It must not silently release a previous commitment. Where a point lies on an already retained whole section, make the need to revise that section explicit if they disagree.
+That is the value of preserving **why** the geometry is the way it is. The author can change the width without reconstructing the bend. The engine can derive the edge wherever it is needed. A change to the width can stay as easy to express on a complete desert circuit as it was on the first piece.
 
-Let a proposal carry its own identity as well as the accepted revision it came from. Two alternatives can share a proposed revision number. A selection from one must remain bound to that alternative. Reconcile the selected property with the current design before committing it. A stale or ambiguous selection leaves the accepted state intact.
+## Keep the reference alive
 
-### Keep the machinery on the computer
+A single point in a view can name a material point on a spoke, a fixed position in the world or a pixel under a camera. They may coincide now. Move the wheel and they separate. Let the author carry the intended meaning from inspection to control.
 
-There is a difference between the information a computer must maintain and the information the intelligence must repeatedly send. Identity, scope, units, frames, revisions, dependencies and permissions must be precise. Where the active reference already determines them, the adapter can supply them. Require an explicit choice when two meanings would lead to materially different effects.
+Likewise, *follow this edge* can mean four different things.
 
-A first implementation can use typed operations behind a small context-dependent interface. An observation can carry a short reference to its available actions. Choosing one may require only the new operand. This avoids loading a catalogue of every operation into context. There must also be a way to introduce a new relationship, expression or definition outside the offered choices.
-
-The model can use spatial language, structured output or mathematical expressions according to the task. Free prose remains useful between the person and the model. The part handed to ordinary computation must resolve to known meanings. A hidden second model interpreting a vague instruction would add the very translation cost we hope to remove.
-
-## Where the remaining shape comes from
-
-One exact section leaves infinitely many surfaces possible around it. Asking what else is allowed to change is as important as naming the target.
-
-| Source | Contribution |
+| What the author decides | What survives a change |
 |---|---|
-| Intelligence | The new shape, correspondence, intention or judgment |
-| Shared design | Existing relationships, where movement is allowed and what must remain true |
-| Geometric definition | How to complete the remaining freedom, including how far a change spreads |
+| Use it as a starting outline | The copied shape |
+| Stay attached to it | The dependency on the edge |
+| Keep these two parts together | The joint, with either part free to move as authorised |
+| Use it as evidence in the photograph | The observation and its uncertainty, with a revisable interpretation |
 
-A completion rule can be inherited, supplied directly, selected from alternatives or proposed as an assumption. Its consequences must be inspectable and replaceable. Let an unresolved property stay open where it has no bearing on the current question. Do not silently turn an aesthetic adjective into an exact geometric guarantee.
+The direction of a design decision and the direction of inference can differ. The bend may determine the shoulder. Measuring the shoulder might then tell us the radius of the bend. That inference leaves the design dependency intact.
 
-The [first mathematical design](GEOMETRY.md) derives two concrete ways to put this into ordinary code. One connects partial knowledge into a surface and lets a section remain directly editable. The other turns a correspondence in a view into a permitted spatial movement. The formulae belong beneath the language. A model should be able to reach them when it wants precise control and otherwise use their consequences.
+Keep identity, units, frames, revisions, permissions and correspondence with the world. A short selection can draw on all of them. A measurement can inform the next decision. Only the authorisation to change a property lets the engine act on it. Where a reference leaves the next action clear, the intelligence need supply only what has changed.
 
-## The architectural decision
+## What acceptance commits
 
-**Build the shared references and the ability to act on an observation together.** A reference without a geometric consequence is only a label. A geometry routine without an addressable result leaves the model to reverse-engineer its own work.
+A point can determine the height of a roof while leaving the transition into the rear window open. The computer can show a roof now. A later drawing can change that transition while preserving the original height. Accepting a whole section would have made a different commitment.
 
-We will keep the first implementation small enough to see exactly what the intelligence still has to do. We will preserve the option that an existing evaluator with a thin extension suffices. We have made no claim yet about efficiency, model preference or the superiority of a new language.
+| What the author accepts | What stays true |
+|---|---|
+| A position for a material point | The point stays there as its surroundings change. |
+| A displacement | The offset from the underlying form stays fixed in the agreed frame. |
+| A section taken from a proposal | That section governs. The rest of the proposal remains provisional. |
+| A continuing projection condition | The selected point stays on the guide under the named camera and permitted motion. |
+| A one-time placement using the guide | The agreed result survives a later change to the mark. |
+| A visibility condition | The required view governs. The particular geometry used to achieve it remains replaceable. |
+
+Keep a proposed change distinct from an accepted decision. A completion rule can be inherited, supplied, chosen or offered as an assumption. Show consequential choices while the author can still change them. Sometimes every admissible completion already agrees on the answer to a question. Give that answer immediately and keep the remaining freedom.
+
+## What comes back to the intelligence?
+
+Return the smallest useful consequence and make it an operand of the next thought.
+
+Imagine a highlight breaking at the top spoke of a wheel. Selecting the break can lead to the same join on all five spokes. Their sections may agree even though only one catches the light that way. A section might reveal an abrupt change of curvature. The intelligence can then ask for a smoother transition while keeping the rim, visible outline and attachment width. If the break travels with a reflection in the surroundings, it might leave the wheel alone.
+
+A photograph presents a different question. A dark line might be a panel gap, shadow, paint or reflection. Two plausible rear wings might agree in a side view and diverge in an oblique one. Their predicted difference can identify the useful moment in an existing video. The original frame can supply new evidence. A generated view can help choose where to look.
+
+The deeper aim is **learning to anticipate the result**. Suppose the intelligence sees how easing curvature changes a moving reflection. What can it carry from the spoke to the bonnet of a car it has never seen? Preserve the connection between the decision, the lighting, the resulting highlight and what the intelligence learned. When that same concept shapes both imagination and execution, the first realisation may come closer to the intended appearance. That is a reason to shorten the distance at creation as well as the feedback loop.
+
+## One world
+
+**Application example.** A person brings photographs of a car, a wind-shaped landscape with a road and a close-up of a Carrera shoulder with real measurements. They want to see the car from the original camera, drive it through the dunes, configure a tabletop circuit in a browser, race it and order the printed pieces.
+
+One layout decision should reach the road surface used for driving, the preview, the mating faces of the track pieces and the configuration priced for the customer. A sunset colour change should leave the printable part untouched. Preserve the differences between a virtual interpretation and a physical layout, including scale and what has actually been measured to fit.
+
+Neuralese carries the new understanding. The world retains identities, decisions, evidence, definitions and open choices. Ordinary computation produces the geometry, views, simulation and outputs. These responsibilities can share one library. Once defined, routine configuration and replay should require **zero AI inference credits**.
+
+Bring intelligence back for new evidence, invention and judgment. Give the next model the world itself to continue from.

@@ -1,12 +1,14 @@
-# How an observation can control geometry
+# Geometry · What follows from an observation?
 
-[Neuralese](NEURALESE.md) · [Implementation plan](IMPLEMENTATION_PLAN.md)
+[Direction](DIRECTION.md) · [Neuralese](NEURALESE.md) · [Native contract](SPEC.md)
 
-**19 December 2026 · Mathematical design.** The [native contract](SPEC.md) covers a pair of points and one whole section at a distinct station. One point may carry a [live guide condition](SPEC.md#live-projection-condition). The identities below assume real arithmetic unless stated otherwise.
+These are mathematical results and design choices. The [native contract](SPEC.md) identifies what is implemented. Identities assume real arithmetic unless stated otherwise.
+
+The [project direction](DIRECTION.md#3-creating-through-the-consequences-the-intelligence-understands) asks how observations and relationships can define a spatial reality before a geometric construction has been chosen. The results below cover specific cases. The [linear response](#what-generalises-beyond-this-surface) changes a given form. The [incomplete geometry](#reasoning-with-incomplete-geometry) argument identifies properties shared by every admissible form under the stated assumptions.
 
 ## Making and changing unfamiliar form
 
-We need a mechanism that can turn these ideas into coordinates without another act of imagination. Start with a surface bounded by two curves. Its application and name are irrelevant.
+The native span addresses a different starting point. The intelligence knows two boundaries and something about the surface between them. The evaluator can supply the intervening coordinates.
 
 Let the curves be A(v) and B(v), oriented so corresponding values of v meet across the surface. The author can supply that correspondence, inherit it from a common definition or accept a proposed one. Pairing points by equal fractions of length is a possible convention. It can put important features opposite the wrong partners. Equal array indices have no inherent spatial significance.
 
@@ -31,7 +33,7 @@ This construction also explains how to work from a blank world. The boundaries, 
 
 ### Specify the freedom once
 
-For the first implementation use an allowed interval [l,r] with l < a < r in the surface’s own domain. Inherit the full span when the definition author has allowed it. Define
+The native span uses an allowed interval [l,r] with l < a < r in the surface’s own domain. Inherit the full span when the definition author has allowed it. Define
 
     h(t) = t³ (10 − 15t + 6t²)
 
@@ -161,7 +163,7 @@ For exact endpoint locks, share the defining value wherever possible. Distinguis
 
 ## Exact circular geometry and control
 
-**19 December 2026 · M1.5.** Source covers [independent arcs](SPEC.md#circular-boundaries) and [shared cylindrical bases](SPEC.md#shared-cylindrical-base). The [one-time radius fit](SPEC.md#one-time-radius-fit) is implemented. Full-turn cylinders support [periodic editing](SPEC.md#periodic-cylinder-editing). Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
+The native source covers [independent arcs](SPEC.md#circular-boundaries) and [shared cylindrical bases](SPEC.md#shared-cylindrical-base). The [one-time radius fit](SPEC.md#one-time-radius-fit) is implemented. Full-turn cylinders support [periodic editing](SPEC.md#periodic-cylinder-editing). Here *exact* means retaining a defining law and the properties that follow from it. Floating-point evaluations, picks and meshes have separate accuracy limits.
 
 An intelligence that recognises a circular edge should be able to change its radius, put one of its points on an image guide or ask for a different local shape. These requests can agree at the selected point and disagree everywhere else. Keep the choice of **what may change** attached to the observation. Offer the radius only where the definition exposes it and the author has granted that freedom.
 
@@ -229,7 +231,7 @@ For a lone full-ring decision the evaluator chooses the antipode as the zero of 
 
 ## Persistent composition
 
-**20 December 2026 · Architectural decision for step 7 · Shared placement, contextual selection, one-way attachments and shared radius propagation compiled in C.**
+The [native design](SPEC.md#shared-placement-and-editing) supports shared placement, contextual selection, one-way attachments and shared dimension changes.
 
 Select one visible spoke. Moving the spoke, changing its design and making one dimension exceptional are three different decisions. The selection supplies the occurrence, definition, material location and observation frame. The author supplies the intended scope. The engine can compute the transformations, affected occurrences and surviving freedoms.
 
@@ -282,8 +284,8 @@ At the join the child's shape contribution cancels exactly. An occurrence with i
 
 Keep the evidence frame with its owner. An existing span's camera, guide line and world targets remain in that span's original coordinate system when it is used as a part. A design camera Q observing occurrence i sees the local geometry through Q Hᵢ, where Hᵢ is its homogeneous placement. A live design guide must retain the camera and selected occurrence and update the composed projection when the placement changes. A one-time fit may use the current projection only when placement is fixed during the fit. Otherwise use the world coefficient above. Never duplicate one image observation as evidence for every sibling.
 
-### Native implementation sequence
+### Native implementation
 
-1. **Shared placement and editing.** Add a design owner around the existing span API. Start with free rigid placements, direct material observations, one-shot placement through a selected point, shared radius and height edits, and setting or releasing one occurrence's radius. Resolve effective spans transiently. A design proposal validates the changed definition and all affected effective spans together. Accept once or leave the design intact. Persist definitions once, occurrence IDs, definition references, placements, explicit exceptions and their provenance. Keep standalone V1–V9 loading and editing. Use a separate design envelope with embedded span records.
-2. **Select in context.** Use one inspection camera and depth comparison across occurrences. Keep occurrence identity with the visible triangle. Refine in the selected part's frame by transforming the view through its inverse placement. Bind the resulting handle to the design state, occurrence, definition and material address. Resolve the property owner when an operation is requested. Preview states remain distinct even at the same revision. Reload renews transient states. Stable references survive wherever correspondence survives.
-3. **Attach and propagate.** Add the one-way point relation, persistence of both endpoints and the coefficient above. Show direct shape changes and consequential placement changes separately. Keep repeated placement rules as authored relationships when introduced. A single exception must never require reconstructing an entire family.
+- [Shared placement and editing](SPEC.md#shared-placement-and-editing) retains the definitions, occurrences and exceptions in a design. [Persistence](SPEC.md#what-crosses-a-session-boundary) keeps each span definition once.
+- [Selection in context](SPEC.md#select-in-context) associates a view location with an occurrence and material address. An edit resolves the property owner separately.
+- [One-way attachments](SPEC.md#one-way-attachments) retain both material addresses. The preview distinguishes a change of shape from a consequential change in placement. [Image-guided fitting](SPEC.md#image-guided-assembly-fitting) uses the combined response through the chain.

@@ -1,16 +1,10 @@
-# 3daxiom · Mandatory planning context
+# Future research · Direct access to a model’s spatial representations
 
-**22 December 2026 · Read both records in full before any planning step.** This includes research planning, architectural decisions, milestone reviews, implementation sequencing, prioritisation and recommendations about what to do next. Carry this requirement and a link to this document into every handover. If context is lost, recover the full text before continuing to plan.
+**Historical proposals, 22 December 2026.** Read [DIRECTION.md](../DIRECTION.md) for the active planning context. These two replies explored what might become possible with a sufficiently capable model whose internal representations we can access. Their recommendations, priorities, tool notes and reasoning settings belong to that discussion.
 
-## The question every plan must answer
+The enduring question is how much of what an intelligence reasons with can already be executable. We are pursuing it today through the model’s available interfaces and a persistent world. Direct neural output and learned spatial fields remain available for reconsideration if access to an appropriate model makes them useful.
 
-**How does the proposed work help intelligence turn its own spatial understanding into editable computational reality?** Identify where the spatial information comes from, how it enters the engine and what the intelligence can use again in its next thought. If work addresses a dependency, name the connection it enables. A new geometric representation alone leaves the central question of how the model contributes it unresolved.
-
-Read these records alongside the [settled direction](VISION.md#settled-direction) and [current state](LIVE_HANDOVER.md#current-position). The focus on the intelligence-to-geometry connection is deliberate. The two architectures below are research proposals. Their implementation, suitability for a particular model, performance and novelty remain open.
-
-## How to use this record
-
-The two complete replies follow in chronological order. Only Markdown formatting has been adapted for GitHub. Preserve their wording, mathematics and qualifications. Record subsequent findings or decisions separately. Recommendations about switching reasoning levels and the closing statements about tool use describe the original sessions.
+Both replies are preserved verbatim from the [original planning record](https://github.com/braindamp/3daxiom/blob/6859ef4bfe1830cd8da8f687e9264f6d3270df70/PLANNING_CONTEXT.md). Their mathematics describes candidate mechanisms. Whether the spatial information can be obtained from a particular model, the quality of the result, its cost and its novelty remain open.
 
 1. [Direct spatial output and shared spatial state](#record-one). The 36-value example shows one way to connect a model to the existing surface evaluator.
 2. [Attention as an executable spatial field](#record-two). The second reply pursues a representation beyond that example.
