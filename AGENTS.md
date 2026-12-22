@@ -19,10 +19,17 @@ Build the general ability of the strongest available intelligence to combine wha
 - **Preserve engineering quality.** Deliver the agreed functionality correctly, without speculative complexity or unnecessary bells and whistles.
 - **Guard against drift.** If the current milestone can succeed without it, defer it.
 
+## Reasoning Level Management
+
+- **Stay reasoning-level aware.** Proactively recommend the appropriate reasoning level for each phase of work.
+- **Batch routine tasks.** File lookups, searches, builds, tests and similar operations must be grouped and performed on Light/Medium, never on High/Extra High.
+- **Reserve High/Extra High** for substantive development, complex problem-solving and critical review.
+- **Request level changes explicitly.** When a switch is warranted, state why, identify the next batch of work and wait for confirmation.
+- **Preserve quality.** Optimize resource allocation, never the quality of the deliverable.
+
 ## Working agreements
 
 - Work only on `main`. Keep [the handover](LIVE_HANDOVER.md) current. Commit and push coherent increments unless the user asks to hold them locally.
 - Keep hardware budgets, speculative safeguards and debugging infrastructure out of fundamental development.
 - No test creation or execution during fundamental development, including trial prompts, fixtures and benchmarks. Only a critical blocker resolvable solely by testing qualifies for an exception. Explain it beforehand. Historical M0 comparisons stay suspended.
-- Conserve credits. Batch routine work on Medium, use High for substantive implementation and reserve Extra High for fundamental reasoning. Recommend changes at meaningful transitions and wait for confirmation. Never compile on Extra High.
 - Distinguish proposals, implemented source, compilation and verified behaviour. Record what the intelligence can now omit and what remains for the next session.
