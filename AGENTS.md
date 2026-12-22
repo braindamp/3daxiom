@@ -24,6 +24,7 @@ Build the general ability of the strongest available intelligence to combine wha
 - **Stay reasoning-level aware.** Proactively recommend the appropriate reasoning level for each phase of work.
 - **Batch routine tasks.** File lookups, searches, builds, tests and similar operations must be grouped and performed on Light/Medium, never on High/Extra High.
 - **Reserve High/Extra High** for substantive development, complex problem-solving and critical review.
+- **Differentiate High from Extra High.** Use High for substantive engineering and implementation. Reserve Extra High for fundamental mathematics, architectural breakthroughs and difficult unresolved design decisions.
 - **Request level changes explicitly.** When a switch is warranted, state why, identify the next batch of work and wait for confirmation.
 - **Preserve quality.** Optimize resource allocation, never the quality of the deliverable.
 
