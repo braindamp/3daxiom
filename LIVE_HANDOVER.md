@@ -13,11 +13,9 @@ Read [DIRECTION.md](DIRECTION.md) in full before planning. Follow the [working a
 - Simple directional illumination, without reflections or ray tracing.
 - Immediate regeneration following a changed definition.
 
-The intelligence supplies the definition. The engine handles sampling, projection, shading and display.
+**Implemented in source.** [Surface](axiom.py) takes a height or parametric function and its domain. The author can omit boundary curves and mesh construction. Point queries evaluate the function directly. Normals use finite differences. Each render samples once per vertex and sends one packed buffer to the [native viewer](native/view.c) for projection, matte directional shading and PNG output. No dune-specific code.
 
-No dune-specific functionality.
-
-**Implemented in source.** [Surface](axiom.py) accepts a height or parametric function directly. The intelligence can omit boundary construction, mesh generation, projection and shading. The function and its domain determine the form. Point queries evaluate it directly. Normal queries use finite differences. Each render samples the current definition once per vertex and passes one packed buffer to the [native viewer](native/view.c) for matte directional shading and PNG output.
+**Open question.** Level 1 starts with a function. How can intelligence [express a spatial decision once](NEURALESE.md#what-does-the-intelligence-already-know), early enough to guide both a reference image and the 3D world?
 
 **First visible result.** The CLI, static library and shared library compiled with warnings as errors. Running `python3 -m examples.dune` produced the [1280 × 1280 dune](examples/dune.png) through the native viewer. See [the definition](examples/dune.py) and [direct expression](README.md#direct-expression).
 

@@ -6,13 +6,13 @@ Our objective is to minimise the distance between what intelligence understands 
 
 **3daxiom exists to make three-dimensional creation a native expressive modality of intelligence.**
 
-The intelligence supplies the understanding. Neuralese allows it to express that understanding directly as computationally executable spatial reality.
+**Neuralese begins at conception.** It lets intelligence express its understanding directly as executable spatial reality.
 
-The intelligence should be able to reason about a three-dimensional object through the very representation that constitutes it, without needing a rendered image to rediscover what it created.
+Preserve spatial decisions as they arise. Let the same executable definitions guide both reference image generation and 3D creation.
+
+The intelligence should reason with the very representation that constitutes the world. **Never require intelligence to reconstruct knowledge it has already expressed.**
 
 The engine retains the creation and its executable definitions. The intelligence remains responsible for knowledge, interpretation and invention.
-
-Both Neuralese and its computational implementation must become *hauchdünn*.
 
 **We should design 3daxiom for the most capable intelligence available at any given moment, assuming we have absolutely no access to its internal workings.**
 

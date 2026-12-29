@@ -8,11 +8,11 @@ Neuralese is the name we give to the two-way exchange between intelligence and a
 
 ## What does the intelligence already know?
 
-A roofline in a photograph can evoke a period, a design tradition, cars that came before it and the ways people then worked with glass and metal. At the same moment the intelligence may be considering headroom, the structure around the doors and how the panels were joined. Each can change how it interprets the very same line.
+A roofline in a photograph can suggest an era, a design tradition and ways of working glass and metal. Headroom and door structure can change how the intelligence reads the same line. The car’s likely age helps explain how a pillar was built. Recognising a joint can in turn help date the car. A drawing of this car could correct both inferences. Keep each contribution attached to the part it informs, with its source and uncertainty.
 
-Let that whole understanding shape one car. An insight about the age of the car might change the inferred structure of a pillar. Recognising a joint might change both the construction and the date. A drawing of this particular car could correct both inferences. Keep each contribution attached to the part it informs, with its source and uncertainty.
+The driver should first see the summit on leaving a bend. Express that condition once, before generating a reference image. Use it to guide the image and shape the terrain. If the image suggests a ridge, the author can keep its silhouette from that viewpoint while leaving its depth open.
 
-An imagined experience can carry just as much information. Knowing what a driver should see on leaving a bend already tells us something about ground that has yet to take shape. **Give imagination and evidence equal access to creation. Keep their authority distinct.**
+**Give imagination and evidence equal access to creation. Keep their authority distinct.**
 
 ## What should cross the boundary?
 
