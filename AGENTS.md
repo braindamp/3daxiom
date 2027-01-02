@@ -112,3 +112,7 @@ Everything underneath that point must earn its development priority through its 
 - Keep hardware budgets, speculative safeguards and debugging infrastructure out of fundamental development.
 - No test creation or execution during fundamental development, including trial prompts, fixtures and benchmarks. Only a critical blocker resolvable solely by testing qualifies for an exception. Explain it beforehand. Historical M0 comparisons stay suspended.
 - Distinguish proposals, implemented source, compilation and verified behaviour. Record what the intelligence can now omit and what remains for the next session.
+
+## GitHub Actions
+
+Minimize GitHub Actions usage by keeping one lean workflow only where needed, running only essential checks for affected code automatically, reserving full builds, qualification and artifact uploads for explicit requests, and preserving mandatory safety, security and release checks.
